@@ -1,0 +1,124 @@
+{
+  "info": {
+    "name": "ActionOS - Zomato MCP verification",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Initialize",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"initialize\",\n  \"params\": {\n    \"protocolVersion\": \"2025-06-18\",\n    \"capabilities\": {},\n    \"clientInfo\": {\n      \"name\": \"ActionOS Postman test\",\n      \"version\": \"0.1\"\n    }\n  },\n  \"id\": 1\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset('mcpSession');",
+              "const sid=pm.response.headers.get('Mcp-Session-Id');",
+              "if(sid) pm.collectionVariables.set('mcpSession',sid);",
+              "const data=pm.response.text().split(/\\r?\\n/).find(x=>x.startsWith('data:'));",
+              "const msg=data?JSON.parse(data.slice(5)):pm.response.json();",
+              "pm.expect(msg.result.protocolVersion).to.be.a('string');",
+              "pm.collectionVariables.set('protocol',msg.result.protocolVersion);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ready",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"notifications/initialized\",\n  \"params\": {}\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const sid=pm.collectionVariables.get('mcpSession');",
+              "if(sid) pm.request.headers.upsert({key:'Mcp-Session-Id',value:sid});",
+              "pm.request.headers.upsert({key:'MCP-Protocol-Version',value:pm.collectionVariables.get('protocol') || '2025-06-18'});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List tools",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"tools/list\",\n  \"params\": {},\n  \"id\": 3\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const sid=pm.collectionVariables.get('mcpSession');",
+              "if(sid) pm.request.headers.upsert({key:'Mcp-Session-Id',value:sid});",
+              "pm.request.headers.upsert({key:'MCP-Protocol-Version',value:pm.collectionVariables.get('protocol') || '2025-06-18'});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "restaurant": "Srivithya Tiffin Centre",
+  "items": [
+    {
+      "name": "Idli [2 Pieces]",
+      "price_inr": 47.0
+    },
+    {
+      "name": "Special Dosa",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Dosa",
+      "price_inr": 78.0
+    },
+    {
+      "name": "Pongal",
+      "price_inr": 78.0
+    },
+    {
+      "name": "Ghee Roast Dosa",
+      "price_inr": 126.0
+    },
+    {
+      "name": "2 Paratha",
+      "price_inr": 78.0
+    },
+    {
+      "name": "2 Chapati",
+      "price_inr": 78.0
+    },
+    {
+      "name": "Uttapam",
+      "price_inr": 78.0
+    },
+    {
+      "name": "Rava Dosa",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Adai",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Veg Biryani",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Masala Dosa",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Podi Dosa",
+      "price_inr": 94.0
+    },
+    {
+      "name": "Ghee Rava Dosa",
+      "price_inr": 126.0
+    },
+    {
+      "name": "Onion Uttapam",
+      "price_inr": 126.0
+    },
+    {
+      "name": "Onion Adai",
+      "price_inr": 126.0
+    },
+    {
+      "name": "Onion Dosa",
+      "price_inr": 141.0
+    },
+    {
+      "name": "Onion Rava Dosa",
+      "price_inr": 141.0
+    },
+    {
+      "name": "Idiyappam [2 Pieces] [Served with Chutney and Sambar]",
+      "price_inr": 47.0
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "ZomatoMCP": {
+      "type": "http",
+      "url": "https://mcp-server.zomato.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:ZOMATO_ACCESS_TOKEN}"
+      }
+    }
+  }
+}

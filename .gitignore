@@ -1,0 +1,7 @@
+.venv/
+.env
+__pycache__/
+*.sqlite3
+*.log
+voice_e2e_answer.wav
+.sf/

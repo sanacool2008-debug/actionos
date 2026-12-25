@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ActionOS · Voice lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#03112c;color:#f5faff;font:18px/1.5 system-ui}
+main{max-width:640px;margin:6vh auto;padding:24px}small{color:#65e3df;font-weight:700;letter-spacing:2px}
+h1{margin:4px 0;font-size:36px}p{margin:8px 0 20px;color:#bbcee9}
+button{background:#45e3d4;color:#001b38;border:0;border-radius:14px;font:inherit;font-weight:700;width:100%;padding:16px;cursor:pointer}
+button:disabled{opacity:.6}button.live{background:#ffa38a}section{background:#0c234b;border:1px solid #264676;padding:20px;border-radius:16px}
+audio{width:100%}footer,#status{font-size:15px;color:#a1bce3}footer{margin-top:16px}
+</style>
+<main>
+<small>ACTIONOS / VOICE LAB</small>
+<h1>What would you like?</h1>
+<p>Try “Masala Dosai” or “எனக்கு மசாலா தோசை வேண்டும்.”</p>
+<button id="record">Start recording</button>
+<p id="status" role="status">Ready · 15 seconds max</p>
+<section hidden>
+<small id="language"></small><p id="heard"></p>
+<small>ACTIONOS</small><p id="answer"></p>
+<audio controls></audio><footer id="timing"></footer>
+</section>
+<footer>Audio and transcripts go to Sarvam AI. Restaurant results come live from the Zomato MCP server. No orders or payments. Add <code>?provider=demo</code> in the URL for the offline sample menu.</footer>
+</main>
+<script>
+const get=s=>document.querySelector(s),btn=get('#record'),msg=get('#status'),player=get('audio')
+let recorder, timer
+async function send(blob){
+  btn.disabled=true
+  btn.className=''
+  btn.textContent='Processing…'
+  msg.textContent='Transcribing and searching Zomato…'
+  try{
+    const res=await fetch('/voice',{method:'POST',body:blob})
+    const data=await res.json()
+    if(!res.ok)throw Error(data.detail)
+    get('#language').textContent='YOU · '+data.language
+    get('#heard').textContent=data.transcript
+    get('#answer').textContent=data.answer
+    get('#timing').textContent=['Speech to text','AI + Zomato','Voice'].map((n,i)=>n+' '+data.seconds[i]+'s').join(' · ')
+    get('section').hidden=false
+    player.src='data:audio/wav;base64,'+data.audio
+    msg.textContent='Ready for another question'
+    player.play().catch(()=>msg.textContent='Press Play to hear the answer.')
+  }catch(e){msg.textContent=e.message}
+  finally{btn.disabled=false;btn.textContent='Start recording'}
+}
+btn.onclick=async()=>{
+  if(recorder?.state==='recording'){recorder.stop();return}
+  btn.disabled=true
+  player.pause()
+  get('section').hidden=true
+  let stream
+  try{
+    msg.textContent='Waiting for microphone access…'
+    stream=await navigator.mediaDevices.getUserMedia({audio:true})
+    recorder=new MediaRecorder(stream,{mimeType:'audio/webm;codecs=opus'})
+    const chunks=[]
+    recorder.ondataavailable=e=>chunks.push(e.data)
+    recorder.onstop=()=>{
+      clearTimeout(timer)
+      stream.getTracks().forEach(t=>t.stop())
+      send(new Blob(chunks,{type:'audio/webm'}))
+    }
+    recorder.start()
+    timer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},15000)
+    btn.className='live'
+    btn.textContent='Stop and send'
+    msg.textContent='Recording…'
+  }catch(e){
+    stream?.getTracks().forEach(t=>t.stop())
+    msg.textContent='Allow microphone access in Chrome or Edge on localhost. '+e.message
+  }finally{btn.disabled=false}
+}
+</script>
+</html>

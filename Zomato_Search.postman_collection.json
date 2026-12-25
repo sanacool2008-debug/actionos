@@ -1,0 +1,95 @@
+{
+  "info": {
+    "name": "ActionOS - Zomato read-only search",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      {
+        "key": "addTokenTo",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1 - Saved addresses",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"get_saved_addresses_for_user\",\n    \"arguments\": {}\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "2 - Search restaurants",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 3,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"get_restaurants_for_keyword\",\n    \"arguments\": {\n      \"address_id\": \"{{address_id}}\",\n      \"keyword\": \"{{keyword}}\",\n      \"page_size\": 5\n    }\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "3 - Menu",
+      "request": {
+        "method": "POST",
+        "url": "https://mcp-server.zomato.com/mcp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json, text/event-stream"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 4,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"get_menu_items_listing\",\n    \"arguments\": {\n      \"address_id\": \"{{address_id}}\",\n      \"res_id\": {{res_id}}\n    }\n  }\n}"
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "address_id",
+      "value": ""
+    },
+    {
+      "key": "keyword",
+      "value": "masala dosa"
+    },
+    {
+      "key": "res_id",
+      "value": ""
+    }
+  ]
+}
