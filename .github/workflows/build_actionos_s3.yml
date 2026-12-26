@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, diagnostic/v5-one-shot]
     paths:
       - "voice/esp32-s3/**"
       - ".github/workflows/build_actionos_s3.yml"
