@@ -90,24 +90,19 @@ bool wake_detect(const int16_t *pcm) {
         return false;
     }
     float sarvam = 0.0f;
+    float negative_best = 0.0f;
     for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
         const auto &prediction = result.classification[i];
-        if (prediction.label && strcmp(prediction.label, "sarvam") == 0) {
+        if (!prediction.label) continue;
+        if (strcmp(prediction.label, "sarvam") == 0) {
             sarvam = prediction.value;
-            ESP_LOGI("wake", "score sarvam=%.3f", sarvam);
+        } else if (prediction.value > negative_best) {
+            negative_best = prediction.value;
         }
     }
-    recent[recent_idx] = sarvam;
-    recent_idx = (recent_idx + 1) % EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW;
-    float best = recent[0];
-    for (size_t i = 1; i < EI_CLASSIFIER_SLICES_PER_MODEL_WINDOW; ++i)
-        if (recent[i] > best) best = recent[i];
-    if (best >= 0.45f && (xTaskGetTickCount() - last_dump) >= pdMS_TO_TICKS(2500)) {
-        last_dump = xTaskGetTickCount();
-        dump_window();
-    }
-    if (best >= 0.55f) {
-        ESP_LOGI("wake", "Sarvam detected (%.3f)", best);
+    ESP_LOGI("wake", "scores sarvam=%.3f negative=%.3f", sarvam, negative_best);
+    if (sarvam >= 0.70f && sarvam > negative_best) {
+        ESP_LOGI("wake", "Sarvam detected (%.3f)", sarvam);
         return true;
     }
     return false;
