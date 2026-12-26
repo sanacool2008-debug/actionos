@@ -463,6 +463,58 @@ static int64_t calc_rms(const int16_t *samples, size_t count) {
     return r;
 }
 
+/* Offline USR-button mode: capture 10 s of raw right-channel mic audio and
+ * stream it as base64 over serial for Edge Impulse training data. */
+static void training_capture(void) {
+    const size_t total_samples = (size_t)SAMPLE_RATE_HZ * 10;
+    int16_t *pcm = heap_caps_malloc(total_samples * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pcm) {
+        ESP_LOGE(TAG, "PSRAM alloc failed for training capture");
+        return;
+    }
+    rgb_set(255, 0, 0); /* red = recording */
+    drain_i2s_rx(200);
+    size_t got = 0;
+    while (got < total_samples) {
+        int32_t stereo[512];
+        size_t br = 0;
+        if (i2s_channel_read(s_rx_chan, stereo, sizeof(stereo), &br, pdMS_TO_TICKS(200)) == ESP_OK && br >= 8) {
+            size_t frames = br / 8;
+            if (got + frames > total_samples) frames = total_samples - got;
+            for (size_t i = 0; i < frames; i++) {
+                pcm[got + i] = (int16_t)(stereo[i * 2 + 1] >> 16); /* Right = wake channel */
+            }
+            got += frames;
+        }
+    }
+    rgb_set(120, 0, 120); /* purple = streaming */
+    static const char b64[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *raw = (const uint8_t *)pcm;
+    size_t total = total_samples * sizeof(int16_t);
+    printf("TRAINING_BEGIN %u\n", (unsigned)total);
+    char line[97];
+    for (size_t i = 0; i < total; i += 54) {
+        size_t n = total - i < 54 ? total - i : 54;
+        size_t o = 0;
+        for (size_t j = 0; j < n; j += 3) {
+            uint32_t v = (uint32_t)raw[i + j] << 16;
+            if (j + 1 < n) v |= (uint32_t)raw[i + j + 1] << 8;
+            if (j + 2 < n) v |= (uint32_t)raw[i + j + 2];
+            line[o++] = b64[(v >> 18) & 63];
+            line[o++] = b64[(v >> 12) & 63];
+            line[o++] = (j + 1 < n) ? b64[(v >> 6) & 63] : '=';
+            line[o++] = (j + 2 < n) ? b64[v & 63] : '=';
+        }
+        line[o] = '\0';
+        printf("TD:%s\n", line);
+    }
+    printf("TRAINING_END\n");
+    fflush(stdout);
+    free(pcm);
+    rgb_set(0, 20, 0); /* green = idle */
+}
+
 static void record_command_and_send(void) {
     if (!s_wifi_ok) {
         ESP_LOGW(TAG, "Offline: skipping command recording and upload");
@@ -564,9 +616,14 @@ void app_main(void) {
     TickType_t cooldown_until = xTaskGetTickCount();
     while (true) {
         if (gpio_get_level(CONFIG_EDGE_FSC_PTT_BUTTON_GPIO) == 0) {
-            ESP_LOGI(TAG, "USR button pressed! Listening for command...");
-            rgb_blink_wake();
-            record_command_and_send();
+            if (s_wifi_ok) {
+                ESP_LOGI(TAG, "USR button pressed! Listening for command...");
+                rgb_blink_wake();
+                record_command_and_send();
+            } else {
+                ESP_LOGI(TAG, "USR button pressed! Recording 10s training sample...");
+                training_capture();
+            }
             wake_reset();
             cooldown_until = xTaskGetTickCount() + pdMS_TO_TICKS(1200);
             while (gpio_get_level(CONFIG_EDGE_FSC_PTT_BUTTON_GPIO) == 0) {
@@ -583,11 +640,8 @@ void app_main(void) {
                 l_buf[i] = l;
                 r_buf[i] = r;
                 /* ReSpeaker Lite v1.1.0: channel_1 (Right) is tuned for wake-word detection.
-                 * Apply gentle 2x gain with int16 clamping for more reliable triggers. */
-                int32_t boosted = (int32_t)r * 2;
-                if (boosted > 32767) boosted = 32767;
-                if (boosted < -32768) boosted = -32768;
-                audio_buf[i] = (int16_t)boosted;
+                 * Feed raw level (no boost) so inference matches studio-recorded training data. */
+                audio_buf[i] = r;
                 int32_t a = r < 0 ? -(int32_t)r : (int32_t)r;
                 if (a > max_abs) max_abs = a;
             }
