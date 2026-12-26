@@ -508,7 +508,13 @@ static void training_capture(void) {
         }
         line[o] = '\0';
         printf("TD:%s\n", line);
+        /* Pace to the 115200-baud drain rate: the console FIFO drops
+         * bytes if we print faster than the line can leave the chip. */
+        vTaskDelay(pdMS_TO_TICKS(7));
     }
+    int64_t sum = 0;
+    for (size_t i = 0; i < total_samples; i++) sum += pcm[i];
+    printf("TRAINING_SUM %lld\n", (long long)sum);
     printf("TRAINING_END\n");
     fflush(stdout);
     free(pcm);
