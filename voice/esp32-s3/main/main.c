@@ -37,6 +37,7 @@ static const char *TAG = "edge_fsc_s3";
 
 static EventGroupHandle_t s_wifi_events;
 static int s_wifi_retries = 0;
+static bool s_wifi_ok = false;
 static char s_token[TOKEN_MAX_LEN];
 static i2s_chan_handle_t s_tx_chan = NULL;
 static i2s_chan_handle_t s_rx_chan = NULL;
@@ -385,6 +386,12 @@ static void send_wav_to_backend(const uint8_t *wav, size_t wav_len) {
         .user_data = &resp,
     };
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) {
+        free(body);
+        free(resp.buf);
+        ESP_LOGE(TAG, "HTTP client init failed (invalid backend URL?)");
+        return;
+    }
     esp_http_client_set_header(client, "Content-Type", "application/json");
     if (s_token[0] != '\0') {
         char auth[TOKEN_MAX_LEN + 16];
@@ -457,6 +464,10 @@ static int64_t calc_rms(const int16_t *samples, size_t count) {
 }
 
 static void record_command_and_send(void) {
+    if (!s_wifi_ok) {
+        ESP_LOGW(TAG, "Offline: skipping command recording and upload");
+        return;
+    }
     uint8_t *wav = heap_caps_malloc(WAV_HEADER_SIZE + MAX_PCM_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!wav) {
         ESP_LOGE(TAG, "Failed to allocate WAV buffer in PSRAM");
@@ -526,7 +537,8 @@ void app_main(void) {
     ESP_ERROR_CHECK(i2s_init_respeaker());
     aic3204_init_speaker();
 
-    if (wifi_init_sta() != ESP_OK) {
+    s_wifi_ok = (wifi_init_sta() == ESP_OK);
+    if (!s_wifi_ok) {
         ESP_LOGW(TAG, "Wi-Fi not connected; wake-word uploads paused until configured");
     }
 
