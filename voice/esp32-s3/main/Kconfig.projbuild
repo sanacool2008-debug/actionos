@@ -1,0 +1,48 @@
+menu "EdgeFSC ReSpeaker Lite (XIAO ESP32-S3) Configuration"
+
+    config EDGE_FSC_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+
+    config EDGE_FSC_WIFI_PASSWORD
+        string "Wi-Fi Password"
+        default ""
+
+    config EDGE_FSC_BACKEND_BASE_URL
+        string "EdgeFSC Backend Base URL"
+        default ""
+
+    config EDGE_FSC_TOKEN_NVS_NAMESPACE
+        string "NVS namespace for runtime Bearer token"
+        default "edge_fsc"
+
+    config EDGE_FSC_I2S_MCLK_GPIO
+        int "I2S MCLK GPIO"
+        default 9
+
+    config EDGE_FSC_I2S_BCLK_GPIO
+        int "I2S BCLK GPIO"
+        default 8
+
+    config EDGE_FSC_I2S_WS_GPIO
+        int "I2S WS/LRCK GPIO"
+        default 7
+
+    config EDGE_FSC_I2S_DOUT_GPIO
+        int "I2S DOUT (speaker) GPIO"
+        default 43
+
+    config EDGE_FSC_I2S_DIN_GPIO
+        int "I2S DIN (XMOS mic) GPIO"
+        default 44
+
+    config EDGE_FSC_PTT_BUTTON_GPIO
+        int "Push-to-talk button GPIO (active low)"
+        default 3
+
+    config EDGE_FSC_MAX_RECORD_SEC
+        int "Maximum recording duration (seconds)"
+        default 5
+        range 1 10
+
+endmenu

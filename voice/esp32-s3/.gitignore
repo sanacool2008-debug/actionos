@@ -1,0 +1,8 @@
+sdkconfig
+sdkconfig.old
+sdkconfig.local
+build/
+managed_components/
+dependencies.lock
+firmware_out/
+ei/

@@ -1,0 +1,60 @@
+name: ActionOS ReSpeaker Lite
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "voice/esp32-s3/**"
+      - ".github/workflows/build_actionos_s3.yml"
+      - "sarvam-cpp-mcu-v1-impulse-#1.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5
+    defaults:
+      run:
+        shell: bash
+        working-directory: voice/esp32-s3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack Sarvam model
+        run: |
+          . "$IDF_PATH/export.sh"
+          python prepare_model.py
+      - name: Configure EdgeFSC connection
+        if: github.event.repository.private == true
+        env:
+          WIFI_SSID: ${{ secrets.EDGE_FSC_WIFI_SSID }}
+          WIFI_PASSWORD: ${{ secrets.EDGE_FSC_WIFI_PASSWORD }}
+          BACKEND_BASE_URL: ${{ secrets.EDGE_FSC_BACKEND_BASE_URL }}
+        run: |
+          . "$IDF_PATH/export.sh"
+          python - <<'PY'
+          import json, os
+          with open("sdkconfig.local", "w") as config:
+              for key in ("WIFI_SSID", "WIFI_PASSWORD", "BACKEND_BASE_URL"):
+                  value = os.environ[key]
+                  if not value or any(c in value for c in "\r\n"):
+                      raise SystemExit("Missing or invalid EDGE_FSC_" + key)
+                  print("CONFIG_EDGE_FSC_" + key + "=" + json.dumps(value, ensure_ascii=False), file=config)
+          PY
+      - name: Build ESP32-S3 firmware
+        env:
+          IDF_TARGET: esp32s3
+          SDKCONFIG_DEFAULTS: sdkconfig.defaults;sdkconfig.local
+        run: |
+          . "$IDF_PATH/export.sh"
+          touch sdkconfig.local
+          idf.py build
+          mkdir firmware_out
+          cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin build/actionos_s3_voice.bin flash.ps1 firmware_out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: actionos-respeaker-s3
+          path: voice/esp32-s3/firmware_out/
+          if-no-files-found: error
+          retention-days: 1
