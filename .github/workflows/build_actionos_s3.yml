@@ -6,7 +6,7 @@ on:
     paths:
       - "voice/esp32-s3/**"
       - ".github/workflows/build_actionos_s3.yml"
-      - "sarvam-cpp-mcu-v2-impulse-#1.zip"
+      - "sarvam-cpp-mcu-v4-impulse-#1.zip"
 
 permissions:
   contents: read
