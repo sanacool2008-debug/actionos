@@ -1,5 +1,9 @@
 menu "EdgeFSC ReSpeaker Lite (XIAO ESP32-S3) Configuration"
 
+    config EDGE_FSC_WAKE_ONLY
+        bool "Offline Sarvam wake test"
+        default y
+
     config EDGE_FSC_WIFI_SSID
         string "Wi-Fi SSID"
         default ""

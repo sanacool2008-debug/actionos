@@ -524,7 +524,59 @@ static void record_command_and_send(void) {
     rgb_set(0, 20, 0); /* dim green = idle listening */
 }
 
+#ifdef CONFIG_EDGE_FSC_WAKE_ONLY
+static void test_wake_word(void) {
+    static int32_t stereo[2 * WAKE_CHUNK];
+    static int16_t pcm[WAKE_CHUNK];
+    rgb_led_init();
+    ESP_ERROR_CHECK(i2s_init_respeaker());
+    wake_reset();
+    rgb_set(0, 20, 0);
+    ESP_LOGI(TAG, "Sarvam v5 wake only - warming up for 1 second");
+    TickType_t hit = 0;
+    bool blue = false;
+    bool stalled = false;
+    while (true) {
+        size_t bytes = 0;
+        esp_err_t err = i2s_channel_read(s_rx_chan, stereo, sizeof(stereo), &bytes, 500);
+        if (err != ESP_OK || bytes != sizeof(stereo)) {
+            ESP_LOGW(TAG, "Incomplete I2S read (%s, %u bytes)", esp_err_to_name(err), (unsigned)bytes);
+            wake_reset();
+            rgb_set(120, 0, 0);
+            blue = false;
+            stalled = true;
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        if (stalled) {
+            rgb_set(0, 20, 0);
+            stalled = false;
+        }
+        // ReSpeaker Lite right channel, signed 16-bit PCM in the upper half.
+        for (int i = 0; i < WAKE_CHUNK; ++i) {
+            pcm[i] = (int16_t)(stereo[2 * i + 1] >> 16);
+        }
+        bool detected = wake_detect(pcm);
+        TickType_t now = xTaskGetTickCount();
+        if (detected && !blue) {
+            ESP_LOGI(TAG, "Sarvam detected");
+            rgb_set(0, 120, 255);
+            blue = true;
+        }
+        if (detected) hit = now;
+        if (blue && now - hit >= pdMS_TO_TICKS(1200)) {
+            rgb_set(0, 20, 0);
+            blue = false;
+        }
+    }
+}
+#endif
+
 void app_main(void) {
+#ifdef CONFIG_EDGE_FSC_WAKE_ONLY
+    test_wake_word();
+    return;
+#endif
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

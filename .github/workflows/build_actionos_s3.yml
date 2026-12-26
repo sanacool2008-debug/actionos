@@ -1,12 +1,17 @@
 name: ActionOS ReSpeaker Lite
 on:
   workflow_dispatch:
+    inputs:
+      connected:
+        description: Build the full command firmware with Wi-Fi
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - "voice/esp32-s3/**"
       - ".github/workflows/build_actionos_s3.yml"
-      - "sarvam-cpp-mcu-v4-impulse-#1.zip"
+      - "sarvam-cpp-mcu-v5-impulse-#1.zip"
 
 permissions:
   contents: read
@@ -26,7 +31,7 @@ jobs:
           . "$IDF_PATH/export.sh"
           python prepare_model.py
       - name: Configure EdgeFSC connection
-        if: github.event.repository.private == true
+        if: inputs.connected && github.event.repository.private == true
         env:
           WIFI_SSID: ${{ secrets.EDGE_FSC_WIFI_SSID }}
           WIFI_PASSWORD: ${{ secrets.EDGE_FSC_WIFI_PASSWORD }}
@@ -36,6 +41,7 @@ jobs:
           python - <<'PY'
           import json, os
           with open("sdkconfig.local", "w") as config:
+              print("CONFIG_EDGE_FSC_WAKE_ONLY=n", file=config)
               for key in ("WIFI_SSID", "WIFI_PASSWORD", "BACKEND_BASE_URL"):
                   value = os.environ[key]
                   if not value or any(c in value for c in "\r\n"):
