@@ -34,4 +34,7 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     EI_PORTING_ESPRESSIF=1 EI_CLASSIFIER_TFLITE_ENABLE_ESP_NN=0 EIDSP_USE_ESP_DSP=0)
 set_source_files_properties(${EI_SRC} PROPERTIES COMPILE_OPTIONS "-Wno-error")
-set_source_files_properties(wake.cpp PROPERTIES COMPILE_OPTIONS "-Wno-error")
+set_source_files_properties("${SDK}/porting/espressif/ei_classifier_porting.cpp"
+    PROPERTIES COMPILE_DEFINITIONS "portTICK_RATE_MS=portTICK_PERIOD_MS")
+set_source_files_properties(wake.cpp PROPERTIES COMPILE_OPTIONS
+    "-Wno-error=uninitialized;-Wno-error=maybe-uninitialized")

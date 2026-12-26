@@ -48,6 +48,7 @@ jobs:
           SDKCONFIG_DEFAULTS: sdkconfig.defaults;sdkconfig.local
         run: |
           . "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           touch sdkconfig.local
           idf.py build
           mkdir firmware_out
