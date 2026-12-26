@@ -6,6 +6,7 @@
 
 #include "cJSON.h"
 #include "driver/gpio.h"
+#include "driver/usb_serial_jtag.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
 #include "esp_event.h"
@@ -589,6 +590,15 @@ void app_main(void) {
     rgb_led_init();
     rgb_set(120, 100, 0); /* dim yellow = booting */
     init_usr_button();
+    {
+        /* Console RX: 'R' over USB starts a training capture (button is
+         * unreliable on this board). */
+        usb_serial_jtag_driver_config_t jtag_cfg = {
+            .rx_buffer_size = 256,
+            .tx_buffer_size = 0,
+        };
+        ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&jtag_cfg));
+    }
     ESP_ERROR_CHECK(i2s_init_respeaker());
     aic3204_init_speaker();
 
@@ -615,6 +625,15 @@ void app_main(void) {
     int32_t max_abs = 0;
     TickType_t cooldown_until = xTaskGetTickCount();
     while (true) {
+        uint8_t rx = 0;
+        while (usb_serial_jtag_read_bytes(&rx, 1, 0) > 0) {
+            if (rx == 'R' && !s_wifi_ok) {
+                ESP_LOGI(TAG, "Console 'R' received; recording 10s training sample...");
+                training_capture();
+                wake_reset();
+                cooldown_until = xTaskGetTickCount() + pdMS_TO_TICKS(1200);
+            }
+        }
         if (gpio_get_level(CONFIG_EDGE_FSC_PTT_BUTTON_GPIO) == 0) {
             if (s_wifi_ok) {
                 ESP_LOGI(TAG, "USR button pressed! Listening for command...");
