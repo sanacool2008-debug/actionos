@@ -48,7 +48,7 @@ bool wake_detect(const int16_t *pcm) {
     for (size_t i = 0; i < EI_CLASSIFIER_LABEL_COUNT; ++i) {
         const auto &prediction = result.classification[i];
         if (prediction.label && strcmp(prediction.label, "sarvam") == 0 &&
-            prediction.value >= 0.85f) {
+            prediction.value >= 0.65f) {
             ESP_LOGI("wake", "Sarvam detected (%.3f)", prediction.value);
             return true;
         }
