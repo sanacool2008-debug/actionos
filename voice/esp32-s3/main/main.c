@@ -466,6 +466,9 @@ static int64_t calc_rms(const int16_t *samples, size_t count) {
 static void record_command_and_send(void) {
     if (!s_wifi_ok) {
         ESP_LOGW(TAG, "Offline: skipping command recording and upload");
+        rgb_set(0, 120, 255); /* hold blue so the wake is visibly confirmed */
+        vTaskDelay(pdMS_TO_TICKS(800));
+        rgb_set(0, 20, 0);
         return;
     }
     uint8_t *wav = heap_caps_malloc(WAV_HEADER_SIZE + MAX_PCM_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
