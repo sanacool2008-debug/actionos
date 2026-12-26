@@ -259,7 +259,14 @@ static void init_usr_button(void) {
 static esp_err_t i2s_init_respeaker(void) {
     /* Official respeaker/ReSpeaker_Lite default: XMOS XU316 is I2S MASTER, ESP32-S3 is SLAVE */
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_SLAVE);
+#ifdef CONFIG_EDGE_FSC_WAKE_ONLY
+    // Each DMA descriptor holds 25 ms of stereo input. Buffer through inference.
+    chan_cfg.dma_frame_num = WAKE_CHUNK;
+    chan_cfg.dma_desc_num = 16;
+    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, NULL, &s_rx_chan));
+#else
     ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_tx_chan, &s_rx_chan));
+#endif
 
     i2s_std_config_t std_cfg = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(SAMPLE_RATE_HZ),
@@ -273,9 +280,9 @@ static esp_err_t i2s_init_respeaker(void) {
             .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
         },
     };
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_tx_chan, &std_cfg));
+    if (s_tx_chan) ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_tx_chan, &std_cfg));
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_rx_chan, &std_cfg));
-    ESP_ERROR_CHECK(i2s_channel_enable(s_tx_chan));
+    if (s_tx_chan) ESP_ERROR_CHECK(i2s_channel_enable(s_tx_chan));
     ESP_ERROR_CHECK(i2s_channel_enable(s_rx_chan));
     ESP_LOGI(TAG, "I2S ready (MCLK=%d BCLK=%d WS=%d DOUT=%d DIN=%d, %dHz, 32-bit stereo SLAVE)",
              CONFIG_EDGE_FSC_I2S_MCLK_GPIO, CONFIG_EDGE_FSC_I2S_BCLK_GPIO, CONFIG_EDGE_FSC_I2S_WS_GPIO,

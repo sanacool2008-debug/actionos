@@ -49,7 +49,8 @@ bool wake_detect(const int16_t *pcm) {
             negative_best = prediction.value;
         }
     }
-    ESP_LOGI("wake", "scores sarvam=%.3f negative=%.3f", sarvam, negative_best);
+    ESP_LOGI("wake", "scores sarvam=%.3f negative=%.3f dsp=%dms nn=%dms",
+             sarvam, negative_best, (int)result.timing.dsp, (int)result.timing.classification);
     if (sarvam >= 0.70f && sarvam > negative_best) {
 #ifndef CONFIG_EDGE_FSC_WAKE_ONLY
         ESP_LOGI("wake", "Sarvam detected (%.3f)", sarvam);
