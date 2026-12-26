@@ -30,7 +30,6 @@ idf_component_register(
         mbedtls
         esp_timer
         led_strip
-        esp_driver_usb_serial_jtag
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     EI_PORTING_ESPRESSIF=1 EI_CLASSIFIER_TFLITE_ENABLE_ESP_NN=0 EIDSP_USE_ESP_DSP=0)
