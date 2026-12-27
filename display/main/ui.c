@@ -60,6 +60,7 @@ static bool has_live_menu;
 static void brief_screen(int page);
 static char review_event[17];
 static bool publishing;
+static bool publish_result;
 static lv_timer_t *publish_timer;
 void menu_frame(char *line);
 
@@ -240,8 +241,16 @@ static void brief_screen(int page) {
     bool draft = page==92 && brief_page==92 && review_event[0];
     caption(background,48,106,924,32,page==91?"Live news":
             draft?"Review LinkedIn post / Public":"LinkedIn",false);
-    if (draft) caption(background,650,118,330,16,"Emoji preview in browser",true);
     lv_obj_t *body=block(background,48,172,928,302,-1);
+    if (page==92 && brief_page==92 && publish_result) {
+        centered_label(body,24,brief);
+        lv_obj_t *result=lv_obj_get_child(body,-1);
+        lv_obj_set_width(result,860);
+        lv_obj_set_style_text_align(result,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_center(result);
+        live_button(440,144,"Home",0);
+        return;
+    }
     lv_obj_add_flag(body,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(body,LV_DIR_VER);
     lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_ON);
@@ -253,6 +262,7 @@ static void brief_screen(int page) {
     lv_obj_set_style_pad_bottom(body,16,0);
     if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
+        caption(background,256,519,420,16,"Full emoji preview in browser",true);
         live_button(48,160,"Discard",202);
         live_button(696,280,"Approve & publish",201);
     } else live_button(48,144,"Home",0);
@@ -359,6 +369,7 @@ void menu_frame(char *line) {
             staged[staged_size]=0;
             strcpy(brief,staged);
             publishing=staged_draft==2 && staged_page==92;
+            publish_result=staged_draft==3 && staged_page==92;
             strcpy(review_event,staged_draft==1 && staged_page==92?staged_event:"");
             brief_page=staged_page;
             render(brief_page);
@@ -370,6 +381,7 @@ void menu_frame(char *line) {
     }
     if (!strcmp(line,"DECISION_ERROR")) {
         publishing=false;
+        publish_result=true;
         strcpy(brief,"Check LinkedIn connection and publication status on the browser panel.");
         brief_page=92;
         review_event[0]=0;
