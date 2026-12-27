@@ -1,0 +1,33 @@
+name: ActionOS Alexa ReSpeaker
+on:
+  workflow_dispatch:
+  push:
+    branches: [voice/alexa-s3]
+    paths: ['respeaker/**', '.github/workflows/respeaker.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Alexa firmware and model
+        shell: bash
+        working-directory: respeaker
+        env:
+          IDF_TARGET: esp32s3
+        run: |
+          . "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          idf.py build
+          mkdir out
+          cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin build/actionos_alexa.bin build/flasher_args.json out/
+          cp "$(find build -name srmodels.bin -print -quit)" out/
+          grep -aq wn9_alexa out/srmodels.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: actionos-alexa
+          path: respeaker/out/
+          retention-days: 1
+          if-no-files-found: error
