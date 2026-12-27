@@ -1,0 +1,31 @@
+name: ActionOS seven-inch display
+on:
+  workflow_dispatch:
+  push:
+    branches: [display/madurai-p4]
+    paths: ['display/**', '.github/workflows/display.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build JD9165 firmware
+        working-directory: display
+        shell: bash
+        env:
+          IDF_TARGET: esp32p4
+        run: |
+          . "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          idf.py build
+          mkdir out
+          cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin build/actionos_madurai.bin build/flasher_args.json out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: actionos-p4
+          path: display/out/
+          retention-days: 1
+          if-no-files-found: error

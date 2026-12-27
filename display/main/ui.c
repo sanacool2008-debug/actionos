@@ -1,0 +1,263 @@
+#include "lvgl.h"
+#include <string.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct {
+    int16_t x, y, w, h, size, align, to, qr;
+    uint32_t color;
+    const char *label;
+} node_t;
+#include "layout.inc"
+
+extern const uint8_t home_data[] asm("_binary_home_bin_start");
+extern const uint8_t inner_data[] asm("_binary_inner_bin_start");
+static lv_image_dsc_t scene[2], code;
+static uint16_t pixels[246 * 246];
+static int recent = 3;
+static lv_obj_t *background;
+
+static const lv_font_t *font(int size) {
+    switch (size) {
+        case 16: return &lv_font_montserrat_16;
+        case 20: return &lv_font_montserrat_20;
+        case 24: return &lv_font_montserrat_24;
+        case 32: return &lv_font_montserrat_32;
+        default: return &lv_font_montserrat_18;
+    }
+}
+
+static lv_image_dsc_t rgb565(const void *data, unsigned w, unsigned h) {
+    return (lv_image_dsc_t){
+        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                   .w = w, .h = h, .stride = w * 2},
+        .data = data, .data_size = w * h * 2
+    };
+}
+
+static void draw_qr(int index) {
+    const char *bits = index < 0 ? "111111101010111110111101101111111100000100101011100100110001000001101110100011010010011101001011101101110100000011000110011101011101101110101101000111001101001011101100000101101010011010100101000001111111101010101010101010101111111000000000101110010011101100000000011111110111010011110010100110001100000000110110111101101010000111101100111001011111000110000011010001001000011010101100110000011110001110101000010100001011010111000010101011111101001100011001100001101101100001011001101010000101110111101000101001011000111011001110110010100011101010000011100100000011000001000100000110101001001101011001110100000101100000011110110110101001010001010111100011011100110100100101110000110000110010000110011011010111010001001011001000100111100010011100110010100111110101000010111001011111100100011100101000110101110000010010111110001000000001011011110110000100010011111111101111100101101011101011110100000101111001110000101100011100101110101111110001110100111110000101110101101010010100000110111101101110101110100110100111101001100100000101010000001000100000011100111111100000001110101010101010010" : qr_bits[index];
+    int side = strlen(bits) == 33 * 33 ? 33 : 37;
+    int scale = 246 / (side + 8);
+    int margin = (246 - scale * side) / 2;
+    memset(pixels, 255, sizeof(pixels));
+    for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+            if (bits[y * side + x] != '1') continue;
+            for (int j = 0; j < scale; ++j)
+                memset(&pixels[(margin + y * scale + j) * 246 + margin + x * scale],
+                       0, scale * sizeof(uint16_t));
+        }
+    }
+    code = rgb565(pixels, 246, 246);
+}
+
+static void render(int id);
+static void live_screen(int id);
+static bool has_live_menu;
+
+static void navigate(lv_event_t *event) {
+    int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id == 3) id = recent;
+    if (id == 4 && has_live_menu) id = 100;
+    if (id >= 50 && id < 70) recent = id + 20;
+    if (id == 90) { recent = 90; id = 0; }
+    render(id);
+}
+
+static void render(int id) {
+    lv_obj_t *screen = lv_screen_active();
+    // Create a fresh layer so the active touch target survives its callback.
+    lv_obj_t *old = background;
+    background = lv_image_create(screen);
+    lv_image_set_src(background, &scene[id != 0]);
+    lv_obj_remove_flag(background, LV_OBJ_FLAG_SCROLLABLE);
+    if (old) {
+        lv_obj_add_flag(old, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_delete_async(old);
+    }
+    if (id >= 100) {
+        live_screen(id);
+        return;
+    }
+    for (unsigned i = 0; i < pages[id].count; ++i) {
+        const node_t *n = &nodes[pages[id].start + i];
+        lv_obj_t *obj;
+        if (n->qr >= 0) {
+            draw_qr(n->qr);
+            obj = lv_image_create(background);
+            lv_image_set_src(obj, &code);
+        } else if (n->size) {
+            obj = lv_label_create(background);
+            lv_label_set_text_static(obj, n->label);
+            lv_obj_set_style_text_color(obj, lv_color_hex(n->color), 0);
+            lv_obj_set_style_text_font(obj, font(n->size), 0);
+            lv_obj_set_style_text_align(obj, n->align == 2 ? LV_TEXT_ALIGN_RIGHT :
+                n->align ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+            lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+        } else {
+            obj = lv_obj_create(background);
+            lv_obj_remove_style_all(obj);
+            lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_style_radius(obj, 16, 0);
+            lv_obj_set_style_bg_color(obj, lv_color_hex(n->color), 0);
+            lv_obj_set_style_bg_opa(obj, n->color ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            if (n->to >= 0) {
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_style_bg_color(obj, lv_color_hex(0xd69058), LV_STATE_PRESSED);
+                lv_obj_set_style_bg_opa(obj, LV_OPA_50, LV_STATE_PRESSED);
+                lv_obj_add_event_cb(obj, navigate, LV_EVENT_CLICKED, (void *)(intptr_t)n->to);
+            }
+        }
+        lv_obj_set_size(obj, n->w, n->h);
+        lv_obj_set_pos(obj, n->x, n->y);
+    }
+}
+
+void actionos_start(void) {
+    lv_obj_remove_flag(lv_screen_active(), LV_OBJ_FLAG_SCROLLABLE);
+    scene[0] = rgb565(home_data, 1024, 600);
+    scene[1] = rgb565(inner_data, 1024, 600);
+    render(0);
+}
+
+// Called with the BSP display lock held. Voice can only open a landing page.
+void actionos_open(int page) {
+    switch (page) {
+        case 3: render(recent); break;
+        case 0: case 1: case 2: case 4:
+        case 91: case 92: case 93: case 94:
+            render(page);
+            break;
+    }
+}
+
+typedef struct {
+    int paise;
+    char dish[55], store[45], eta[21];
+} offer_t;
+static offer_t offers[20], incoming[20];
+static int count, expected = -1, received, scroll_offset;
+static char status[20], incoming_status[20];
+
+static lv_obj_t *block(lv_obj_t *parent,int x,int y,int w,int h,int target) {
+    lv_obj_t *box = lv_obj_create(parent);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box,x,y);
+    lv_obj_set_size(box,w,h);
+    lv_obj_remove_flag(box,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(box,16,0);
+    lv_obj_set_style_bg_color(box,lv_color_hex(0x392636),0);
+    lv_obj_set_style_bg_opa(box,LV_OPA_COVER,0);
+    if (target >= 0) {
+        lv_obj_add_flag(box,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_bg_color(box,lv_color_hex(0x714439),LV_STATE_PRESSED);
+        lv_obj_add_event_cb(box,navigate,LV_EVENT_CLICKED,(void *)(intptr_t)target);
+    }
+    return box;
+}
+
+static void caption(lv_obj_t *parent,int x,int y,int w,int size,const char *text,bool gold) {
+    lv_obj_t *label=lv_label_create(parent);
+    lv_obj_remove_flag(label,LV_OBJ_FLAG_CLICKABLE);
+    lv_label_set_text(label,text);
+    lv_obj_set_pos(label,x,y);
+    lv_obj_set_width(label,w);
+    lv_obj_set_style_text_font(label,font(size),0);
+    lv_obj_set_style_text_color(label,lv_color_hex(gold ? 0xffca7c : 0xfff1d9),0);
+}
+
+static void live_button(int x,int w,const char *name,int target) {
+    lv_obj_t *button=block(background,x,502,w,56,target);
+    caption(button,20,16,w-30,18,name,true);
+}
+
+static void remember_scroll(lv_event_t *event) {
+    scroll_offset=lv_obj_get_scroll_y(lv_event_get_target_obj(event));
+}
+
+static void live_screen(int id) {
+    char text[160];
+    if (id == 100) {
+        caption(background,48,100,600,32,"Zomato",false);
+        caption(background,590,110,390,16,"LIVE SEARCH   /   DEMO CHECKOUT",true);
+        live_button(48,144,"Home",0);
+        if (!count) {
+            const char *msg = !strcmp(status,"loading") ? "Finding nearby dishes..." :
+                !strcmp(status,"token") ? "Add your Zomato token in Connect." :
+                !strcmp(status,"empty") ? "No priced dishes found. Try another dish." :
+                "Search unavailable. Please try again.";
+            caption(background,48,240,920,24,msg,true);
+            return;
+        }
+        lv_obj_t *list=block(background,48,156,928,326,-1);
+        lv_obj_set_style_bg_opa(list,LV_OPA_TRANSP,0);
+        lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(list,LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_ON);
+        lv_obj_set_style_bg_color(list,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
+        lv_obj_set_style_bg_opa(list,LV_OPA_COVER,LV_PART_SCROLLBAR);
+        lv_obj_set_style_width(list,5,LV_PART_SCROLLBAR);
+        for (int i=0; i<count; i++) {
+            const offer_t *item=&offers[i];
+            lv_obj_t *row=block(list,0,i*104,910,96,110+i);
+            caption(row,20,8,700,18,item->dish,false);
+            snprintf(text,sizeof(text),"%s  /  %s",item->store,item->eta);
+            caption(row,20,58,850,16,text,true);
+            snprintf(text,sizeof(text),"Rs. %d.%02d",item->paise/100,item->paise%100);
+            caption(row,726,10,180,18,text,true);
+        }
+        snprintf(text,sizeof(text),"%d results   /   Swipe to browse",count);
+        caption(background,610,518,360,18,text,true);
+        lv_obj_update_layout(list);
+        lv_obj_scroll_to_y(list,scroll_offset,LV_ANIM_OFF);
+        lv_obj_add_event_cb(list,remember_scroll,LV_EVENT_SCROLL_END,NULL);
+        return;
+    }
+    int index=(id-110)%20;
+    if (index<0 || index>=count) return;
+    const offer_t *item=&offers[index];
+    bool qr=id>=130 && id<150, done=id>=150;
+    caption(background,48,98,900,32,done?"Simulation complete":qr?"Non-payable demo QR":"Review your meal",false);
+    caption(background,48,168,580,20,item->dish,true);
+    caption(background,48,234,580,18,item->store,false);
+    snprintf(text,sizeof(text),"Price Rs. %d.%02d   /   Demo delivery Rs. 30",item->paise/100,item->paise%100);
+    caption(background,48,298,605,18,text,false);
+    snprintf(text,sizeof(text),"Demo total   Rs. %d.%02d",item->paise/100+30,item->paise%100);
+    caption(background,48,351,570,24,text,true);
+    caption(background,48,421,610,18,"No payment or order will be sent.",false);
+    if (qr) {
+        draw_qr(-1);
+        lv_obj_t *image=lv_image_create(background);
+        lv_image_set_src(image,&code);
+        lv_obj_set_pos(image,692,178);
+    }
+    live_button(48,164,done?"Done":"Cancel",0);
+    live_button(230,222,"Back to menu",100);
+    if (!done) live_button(686,290,qr?"Simulate payment":"Show demo QR",id+20);
+}
+
+// Stage complete batches so dropped USB lines cannot mix dishes and prices.
+void menu_frame(char *line) {
+    if (!strncmp(line,"MENU ",5)) {
+        received=0;
+        if (sscanf(line+5,"%19s %d",incoming_status,&expected)!=2 || expected<0 || expected>20)
+            expected=-1;
+    } else if (!strncmp(line,"ITEM ",5) && received<expected) {
+        offer_t *item=&incoming[received];
+        if (sscanf(line+5,"%8d|%54[^|]|%44[^|]|%20[^|]",&item->paise,item->dish,item->store,item->eta)==4
+            && item->paise>0) received++;
+        else expected=-1;
+    } else if (!strcmp(line,"END") && expected>=0) {
+        if (received==expected) {
+            count=received;
+            memcpy(offers,incoming,sizeof(offers));
+            memcpy(status,incoming_status,sizeof(status));
+            scroll_offset=0;
+            has_live_menu=true;
+            render(100);
+        }
+        expected=-1;
+    }
+}
