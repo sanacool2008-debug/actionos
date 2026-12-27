@@ -262,7 +262,6 @@ static void brief_screen(int page) {
     lv_obj_set_style_pad_bottom(body,16,0);
     if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
-        caption(background,256,519,420,16,"Full emoji preview in browser",true);
         live_button(48,160,"Discard",202);
         live_button(696,280,"Approve & publish",201);
     } else live_button(48,144,"Home",0);
