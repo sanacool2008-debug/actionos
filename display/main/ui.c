@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "esp_rom_crc.h"
 
 typedef struct {
     int16_t x, y, w, h, size, align, to, qr;
@@ -56,9 +57,19 @@ static void draw_qr(int index) {
 static void render(int id);
 static void live_screen(int id);
 static bool has_live_menu;
+static void brief_screen(int page);
+static char review_event[17];
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id == 201 || id == 202) {
+        if (!review_event[0]) return;
+        printf("DECIDE %s %s\n",review_event,id==201?"approve":"discard");
+        fflush(stdout);
+        review_event[0]=0;
+        render(0);
+        return;
+    }
     if (id == 3) id = recent;
     if (id == 4 && has_live_menu) id = 100;
     if (id >= 50 && id < 70) recent = id + 20;
@@ -76,6 +87,10 @@ static void render(int id) {
     if (old) {
         lv_obj_add_flag(old, LV_OBJ_FLAG_HIDDEN);
         lv_obj_delete_async(old);
+    }
+    if (id == 91 || id == 92) {
+        brief_screen(id);
+        return;
     }
     if (id >= 100) {
         live_screen(id);
@@ -186,6 +201,25 @@ static void live_button(int x,int w,const char *name,int target) {
     centered_label(button,18,name);
 }
 
+static char brief[651], staged[651], staged_event[17];
+static int brief_page, staged_page, staged_draft;
+static unsigned long staged_crc;
+static size_t staged_size;
+
+static void brief_screen(int page) {
+    bool draft = page==92 && brief_page==92 && review_event[0];
+    caption(background,48,106,924,32,page==91?"Live news":
+            draft?"Review LinkedIn post / Public":"LinkedIn",false);
+    lv_obj_t *body=block(background,48,172,928,302,-1);
+    lv_obj_add_flag(body,LV_OBJ_FLAG_SCROLLABLE);
+    caption(body,20,16,878,20,brief_page==page?brief:
+            page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.",false);
+    if (draft) {
+        live_button(48,160,"Discard",202);
+        live_button(696,280,"Approve & publish",201);
+    } else live_button(48,144,"Home",0);
+}
+
 static void remember_scroll(lv_event_t *event) {
     scroll_offset=lv_obj_get_scroll_y(lv_event_get_target_obj(event));
 }
@@ -264,6 +298,44 @@ static void live_screen(int id) {
 
 // Stage complete batches so dropped USB lines cannot mix dishes and prices.
 void menu_frame(char *line) {
+    if (!strncmp(line,"BRIEF ",6)) {
+        staged_size=0;
+        if (sscanf(line+6,"%d %d %16[0-9a-f] %lu",&staged_page,&staged_draft,
+                   staged_event,&staged_crc)!=4 || (staged_page!=91 && staged_page!=92))
+            staged_page=0;
+        return;
+    }
+    if (staged_page && !strncmp(line,"PART ",5)) {
+        for (char *p=line+5; *p; p+=2) {
+            unsigned byte;
+            if (!p[1] || staged_size>=650 || sscanf(p,"%2x",&byte)!=1 || !byte) {
+                staged_page=0;
+                return;
+            }
+            staged[staged_size++]=(char)byte;
+        }
+        return;
+    }
+    if (staged_page && !strcmp(line,"DISPLAY")) {
+        if (staged_size && esp_rom_crc32_le(0,(const uint8_t *)staged,staged_size)==staged_crc) {
+            staged[staged_size]=0;
+            strcpy(brief,staged);
+            strcpy(review_event,staged_draft && staged_page==92?staged_event:"");
+            brief_page=staged_page;
+            render(brief_page);
+            printf("DISPLAYED %s\n",staged_event);
+            fflush(stdout);
+        }
+        staged_page=0;
+        return;
+    }
+    if (!strcmp(line,"DECISION_ERROR")) {
+        strcpy(brief,"Check LinkedIn connection and publication status on the browser panel.");
+        brief_page=92;
+        review_event[0]=0;
+        render(92);
+        return;
+    }
     if (!strncmp(line,"MENU ",5)) {
         received=0;
         if (sscanf(line+5,"%19s %d",incoming_status,&expected)!=2 || expected<0 || expected>20)
