@@ -13,7 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SAMPLES (16000 * 6)
+#define CAPTURE_SAMPLES (16000 * 6)
+#define PLAYBACK_SAMPLES (16000 * 30)
 static led_strip_handle_t led;
 static int16_t *clip;
 static int32_t stereo[2 * 256];
@@ -51,7 +52,7 @@ static void handle_wake(unsigned sequence) {
     if (!line(input, sizeof(input), esp_timer_get_time()+600000) || strcmp(input, request)) return;
     int used = 0, quiet = 0;
     bool speech = false;
-    while (used + 256 <= SAMPLES) {
+    while (used + 256 <= CAPTURE_SAMPLES) {
         if (!audio_read(stereo, 256)) break;
         int64_t energy = 0;
         for (int i = 0; i < 256; ++i) {
@@ -80,10 +81,11 @@ static void handle_wake(unsigned sequence) {
     }
     puts("END");
     fflush(stdout);
-    int64_t deadline = esp_timer_get_time() + 25000000;
+    int64_t deadline = esp_timer_get_time() + 52000000;
     if (!line(input, sizeof(input), deadline)) return;
     unsigned bytes = 0;
-    if (sscanf(input,"PLAY %u",&bytes)!=1 || !bytes || bytes%2 || bytes>SAMPLES*2) return;
+    if (sscanf(input,"PLAY %u",&bytes)!=1 || !bytes || bytes%2 || bytes>PLAYBACK_SAMPLES*2) return;
+    deadline = esp_timer_get_time() + 25000000;
     unsigned char *dest = (unsigned char *)clip;
     size_t filled = 0;
     while (filled < bytes) {
@@ -115,7 +117,7 @@ void app_main(void) {
     int n = wn->get_samp_chunksize(model);
     int32_t *in = heap_caps_malloc(n*8, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     int16_t *right = heap_caps_malloc(n*2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    clip = heap_caps_malloc(SAMPLES*2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    clip = heap_caps_malloc(PLAYBACK_SAMPLES*2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!in || !right || !clip) { ESP_LOGE("wake","No audio memory"); return; }
     unsigned seq = 0, frames = 0;
     int peak = 0;
@@ -139,7 +141,7 @@ void app_main(void) {
         }
         if (wn->detect(model,right) > 0 && esp_timer_get_time() >= next) {
             handle_wake(++seq);
-            memset(clip,0,SAMPLES*2);
+            memset(clip,0,PLAYBACK_SAMPLES*2);
             next = esp_timer_get_time() + 1200000;
             color(0,15,0);
         }
