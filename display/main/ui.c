@@ -172,9 +172,18 @@ static int caption(lv_obj_t *parent,int x,int y,int w,int size,const char *text,
     return measured.y;
 }
 
+static void centered_label(lv_obj_t *parent,int size,const char *text) {
+    lv_obj_t *label=lv_label_create(parent);
+    lv_obj_remove_flag(label,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_text_font(label,font(size),0);
+    lv_obj_set_style_text_color(label,lv_color_hex(0xffca7c),0);
+    lv_label_set_text(label,text);
+    lv_obj_center(label);
+}
+
 static void live_button(int x,int w,const char *name,int target) {
     lv_obj_t *button=block(background,x,502,w,56,target);
-    caption(button,20,16,w-30,18,name,true);
+    centered_label(button,18,name);
 }
 
 static void remember_scroll(lv_event_t *event) {
@@ -186,13 +195,18 @@ static void live_screen(int id) {
     if (id == 100) {
         caption(background,48,100,600,32,"Zomato",false);
         caption(background,590,110,390,16,"LIVE SEARCH   /   DEMO CHECKOUT",true);
-        live_button(48,144,"Home",0);
+        live_button(count ? 48 : (1024-144)/2,144,"Home",0);
         if (!count) {
             const char *msg = !strcmp(status,"loading") ? "Finding nearby dishes..." :
                 !strcmp(status,"token") ? "Add your Zomato token in Connect." :
                 !strcmp(status,"empty") ? "No priced dishes found. Try another dish." :
                 "Search unavailable. Please try again.";
-            caption(background,48,240,920,24,msg,true);
+              lv_obj_t *notice=lv_obj_create(background);
+              lv_obj_remove_style_all(notice);
+              lv_obj_remove_flag(notice,LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_size(notice,928,80);
+              lv_obj_set_pos(notice,48,216);
+              centered_label(notice,24,msg);
             return;
         }
         lv_obj_t *list=block(background,48,156,928,326,-1);
