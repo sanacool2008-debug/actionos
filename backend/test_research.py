@@ -11,6 +11,31 @@ from backend.panel_bridge import frames
 
 
 class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_linkedin_uses_topic_without_displaying_it_in_progress(self):
+        for topic in ("AI in India", "செயற்கை நுண்ணறிவு", "AI மற்றும் கல்வி"):
+            def check_screen():
+                state = panel.current
+                self.assertNotIn(topic, state["research"]["text"])
+                lines = list(frames(state))
+                preview = bytes.fromhex("".join(line[5:] for line in lines[1:-1])).decode()
+                self.assertEqual(preview, state["research"]["text"])
+
+            async def search(query, news):
+                self.assertEqual(query, topic)
+                self.assertEqual(panel.current["research"]["text"], "Searching the web for the provided topic...")
+                check_screen()
+                return [{"title": "Example"}]
+
+            async def compose(*args):
+                self.assertEqual(panel.current["research"]["text"], "Writing your LinkedIn post...")
+                check_screen()
+                raise ValueError()
+
+            with patch.object(research, "search", search), patch.object(research, "compose", compose):
+                state, _ = await research.run("linkedin", topic)
+                self.assertEqual(state["research"]["status"], "error")
+                check_screen()
+
     def test_emoji_limits(self):
         body = "Voice technology.\n\nAI helps developers.\n\nTeam collaboration.\n\n#VoiceAI"
         for icons in ("", "🎙️", "👩🏽‍💻🇮🇳", "🌍🎙️👩🏽‍💻", "🤖💡📌☁️🔎💬🌍🚀"):

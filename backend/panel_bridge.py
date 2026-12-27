@@ -17,7 +17,7 @@ def short(value, limit):
 def frames(state):
     if "research" in state:
         data = state["research"]
-        text = data["text"]
+        text = data.get("p4_text", data["text"]) if data["status"] in ("loading", "error") else data["text"]
         mode = {"draft": 1, "posting": 2, "published": 3, "error": 3}.get(data["status"], 0)
         # The P4 console link is ASCII-only: emojis and other non-ASCII
         # characters become spaces so the draft stays readable on-device.

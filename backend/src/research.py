@@ -1,11 +1,13 @@
 """Voice research and single-use, local display approval."""
 import asyncio
+import logging
 import os
 import re
 from urllib.parse import urlsplit
 
 import emoji
 import httpx
+from anyascii import anyascii
 from fastapi import HTTPException
 from pydantic import BaseModel
 
@@ -17,6 +19,15 @@ def update(tab, status, text, sources=None):
     panel.select(tab)
     panel.current["research"] = dict(status=status, text=text, sources=sources or [])
     return dict(panel.current)
+
+
+def progress(tab, status, message, topic):
+    if tab == "linkedin":
+        return update(tab, status, message)
+    state = update(tab, status, f"{message}\n\n{topic}")
+    # Keep the original spelling in the browser and in the provider request.
+    state["research"]["p4_text"] = f"{message}\n\n{anyascii(topic)}"
+    return state
 
 
 async def search(query, news):
@@ -182,11 +193,12 @@ async def compact_summary(summary, language):
 
 async def run(tab, query, tamil=False):
     news = tab == "news"
-    query = query.strip() or ("latest top headlines India" if news else "")
-    if not query:
+    query = " ".join(query.split()) or ("latest top headlines India" if news else "")
+    if not re.search(r"[A-Za-z0-9]", anyascii(query)):
         message = "Say create a LinkedIn post about, followed by your topic."
         return update(tab, "start", message), message
-    ticket = update(tab, "loading", "Searching the web for " + query)["event"]
+    message = "Searching the web for" if news else "Searching the web for the provided topic..."
+    ticket = progress(tab, "loading", message, query)["event"]
     service = "Tavily" if news else "Firecrawl"
     error = f"Web search failed. Check {service} and try again."
     sources = []
@@ -197,19 +209,23 @@ async def run(tab, query, tamil=False):
         elif not results:
             error = "No recent results found. Try another topic."
         else:
+            if panel.current["event"] != ticket:
+                return None, "Search replaced."
+            ticket = progress(tab, "loading", "Preparing news" if news else "Writing your LinkedIn post...", query)["event"]
             error = "Could not generate a grounded response. Try another topic."
             text, answer = await compose(query, results, news, tamil)
             sources = [dict(title=r["title"], url=r["url"]) for r in results]
     except asyncio.CancelledError:
         if panel.current["event"] == ticket:
-            update(tab, "error", "Search timed out. Please try again.")
+            progress(tab, "error", "Search timed out. Please try again.", query)
         raise
-    except (httpx.HTTPError, HTTPException, ValueError, TypeError, KeyError, IndexError, AttributeError):
-        pass
+    except (httpx.HTTPError, HTTPException, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        logging.getLogger("uvicorn.error").warning("%s research failed: %s, HTTP %s", tab,
+            type(exc).__name__, getattr(getattr(exc, "response", None), "status_code", "-"))
     if panel.current["event"] != ticket:
         return None, "Search replaced."
     if not sources:
-        return update(tab, "error", error), error
+        return progress(tab, "error", error, query), error
     return update(tab, "ready" if news else "draft", text, sources), answer
 
 
