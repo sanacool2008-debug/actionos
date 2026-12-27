@@ -59,6 +59,16 @@ static void live_screen(int id);
 static bool has_live_menu;
 static void brief_screen(int page);
 static char review_event[17];
+static bool publishing;
+static lv_timer_t *publish_timer;
+void menu_frame(char *line);
+
+static void publish_timeout(lv_timer_t *timer) {
+    (void)timer;
+    publish_timer=NULL;
+    char error[]="DECISION_ERROR";
+    menu_frame(error);
+}
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
@@ -67,7 +77,8 @@ static void navigate(lv_event_t *event) {
         printf("DECIDE %s %s\n",review_event,id==201?"approve":"discard");
         fflush(stdout);
         review_event[0]=0;
-        render(0);
+        publishing=id==201;
+        render(publishing ? 92 : 0);
         return;
     }
     if (id == 3) id = recent;
@@ -78,6 +89,11 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    if (publish_timer) {
+        lv_timer_delete(publish_timer);
+        publish_timer=NULL;
+    }
+    if (id!=92) publishing=false;
     lv_obj_t *screen = lv_screen_active();
     // Create a fresh layer so the active touch target survives its callback.
     lv_obj_t *old = background;
@@ -207,6 +223,20 @@ static unsigned long staged_crc;
 static size_t staged_size;
 
 static void brief_screen(int page) {
+    if (publishing) {
+        caption(background,48,106,924,32,"LinkedIn",false);
+        lv_obj_t *body=block(background,48,172,928,302,-1);
+        lv_obj_t *spinner=lv_spinner_create(body);
+        lv_obj_set_size(spinner,72,72);
+        lv_obj_align(spinner,LV_ALIGN_CENTER,0,-34);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0xffca7c),LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0x714439),LV_PART_MAIN);
+        centered_label(body,24,"Publishing to LinkedIn...");
+        lv_obj_align(lv_obj_get_child(body,-1),LV_ALIGN_CENTER,0,48);
+        publish_timer=lv_timer_create(publish_timeout,45000,NULL);
+        lv_timer_set_repeat_count(publish_timer,1);
+        return;
+    }
     bool draft = page==92 && brief_page==92 && review_event[0];
     caption(background,48,106,924,32,page==91?"Live news":
             draft?"Review LinkedIn post / Public":"LinkedIn",false);
@@ -328,7 +358,8 @@ void menu_frame(char *line) {
         if (staged_size && esp_rom_crc32_le(0,(const uint8_t *)staged,staged_size)==staged_crc) {
             staged[staged_size]=0;
             strcpy(brief,staged);
-            strcpy(review_event,staged_draft && staged_page==92?staged_event:"");
+            publishing=staged_draft==2 && staged_page==92;
+            strcpy(review_event,staged_draft==1 && staged_page==92?staged_event:"");
             brief_page=staged_page;
             render(brief_page);
             printf("DISPLAYED %s\n",staged_event);
@@ -338,6 +369,7 @@ void menu_frame(char *line) {
         return;
     }
     if (!strcmp(line,"DECISION_ERROR")) {
+        publishing=false;
         strcpy(brief,"Check LinkedIn connection and publication status on the browser panel.");
         brief_page=92;
         review_event[0]=0;
