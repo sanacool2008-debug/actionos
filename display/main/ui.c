@@ -218,6 +218,11 @@ static void live_button(int x,int w,const char *name,int target) {
     centered_label(button,18,name);
 }
 
+static void home_button(void) {
+    lv_obj_t *button=block(background,48,500,156,60,0);
+    centered_label(button,18,"Home");
+}
+
 static char brief[1501], staged[1501], staged_event[17];
 static int brief_page, staged_page, staged_draft;
 static unsigned long staged_crc;
@@ -248,7 +253,7 @@ static void brief_screen(int page) {
         lv_obj_set_width(result,860);
         lv_obj_set_style_text_align(result,LV_TEXT_ALIGN_CENTER,0);
         lv_obj_center(result);
-        live_button(440,144,"Home",0);
+        home_button();
         return;
     }
     lv_obj_add_flag(body,LV_OBJ_FLAG_SCROLLABLE);
@@ -264,7 +269,7 @@ static void brief_screen(int page) {
     if (draft) {
         live_button(48,160,"Discard",202);
         live_button(696,280,"Approve & publish",201);
-    } else live_button(48,144,"Home",0);
+    } else home_button();
 }
 
 static void remember_scroll(lv_event_t *event) {
@@ -276,7 +281,7 @@ static void live_screen(int id) {
     if (id == 100) {
         caption(background,48,100,600,32,"Zomato",false);
         caption(background,590,110,390,16,"LIVE SEARCH   /   DEMO CHECKOUT",true);
-        live_button(count ? 48 : (1024-144)/2,144,"Home",0);
+        home_button();
         if (!count) {
             const char *msg = !strcmp(status,"loading") ? "Finding nearby dishes..." :
                 !strcmp(status,"token") ? "Add your Zomato token in Connect." :
