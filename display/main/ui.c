@@ -201,7 +201,7 @@ static void live_button(int x,int w,const char *name,int target) {
     centered_label(button,18,name);
 }
 
-static char brief[651], staged[651], staged_event[17];
+static char brief[1501], staged[1501], staged_event[17];
 static int brief_page, staged_page, staged_draft;
 static unsigned long staged_crc;
 static size_t staged_size;
@@ -210,10 +210,18 @@ static void brief_screen(int page) {
     bool draft = page==92 && brief_page==92 && review_event[0];
     caption(background,48,106,924,32,page==91?"Live news":
             draft?"Review LinkedIn post / Public":"LinkedIn",false);
+    if (draft) caption(background,650,118,330,16,"Emoji preview in browser",true);
     lv_obj_t *body=block(background,48,172,928,302,-1);
     lv_obj_add_flag(body,LV_OBJ_FLAG_SCROLLABLE);
-    caption(body,20,16,878,20,brief_page==page?brief:
+    lv_obj_set_scroll_dir(body,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_bg_color(body,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(body,LV_OPA_COVER,LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(body,5,LV_PART_SCROLLBAR);
+    int content_height=caption(body,20,16,878,20,brief_page==page?brief:
             page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.",false);
+    lv_obj_set_style_pad_bottom(body,16,0);
+    if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
         live_button(48,160,"Discard",202);
         live_button(696,280,"Approve & publish",201);
@@ -308,7 +316,7 @@ void menu_frame(char *line) {
     if (staged_page && !strncmp(line,"PART ",5)) {
         for (char *p=line+5; *p; p+=2) {
             unsigned byte;
-            if (!p[1] || staged_size>=650 || sscanf(p,"%2x",&byte)!=1 || !byte) {
+            if (!p[1] || staged_size>=sizeof(staged)-1 || sscanf(p,"%2x",&byte)!=1 || !byte) {
                 staged_page=0;
                 return;
             }
