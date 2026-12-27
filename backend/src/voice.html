@@ -22,7 +22,7 @@ audio{width:100%}footer,#status{font-size:15px;color:#a1bce3}footer{margin-top:1
 <small>ACTIONOS</small><p id="answer"></p>
 <audio controls></audio><footer id="timing"></footer>
 </section>
-<footer>Audio and transcripts go to Sarvam AI. Restaurant results come live from the Zomato MCP server. No orders or payments. Add <code>?provider=demo</code> in the URL for the offline sample menu.</footer>
+<footer>Audio and transcripts go to Sarvam AI. News uses Tavily. LinkedIn topics go to Firecrawl. Review drafts on the <a href="/panel/" target="_blank">display panel</a> before publishing. Food search uses Zomato. No orders or payments. Add <code>?provider=demo</code> in the URL for the offline sample menu.</footer>
 </main>
 <script>
 const get=s=>document.querySelector(s),btn=get('#record'),msg=get('#status'),player=get('audio')
@@ -31,7 +31,7 @@ async function send(blob){
   btn.disabled=true
   btn.className=''
   btn.textContent='Processing…'
-  msg.textContent='Transcribing and searching Zomato…'
+  msg.textContent='Processing your request…'
   try{
     const res=await fetch('/voice',{method:'POST',body:blob})
     const data=await res.json()
@@ -39,7 +39,7 @@ async function send(blob){
     get('#language').textContent='YOU · '+data.language
     get('#heard').textContent=data.transcript
     get('#answer').textContent=data.answer
-    get('#timing').textContent=['Speech to text','AI + Zomato','Voice'].map((n,i)=>n+' '+data.seconds[i]+'s').join(' · ')
+    get('#timing').textContent=['Speech to text','Search','Voice'].map((n,i)=>n+' '+data.seconds[i]+'s').join(' · ')
     get('section').hidden=false
     player.src='data:audio/wav;base64,'+data.audio
     msg.textContent='Ready for another question'

@@ -1,3 +1,6 @@
+from .panel import route
+from .food_panel import finish
+from .vault import credential
 import asyncio
 import json
 import os
@@ -21,7 +24,7 @@ def lab():
 
 
 async def sarvam(endpoint, **kwargs):
-    key = os.getenv("SARVAM_API_KEY")
+    key = credential("SARVAM_API_KEY")
     if not key:
         raise HTTPException(503, "Sarvam key missing")
     async with httpx.AsyncClient(timeout=30) as client:
@@ -31,10 +34,11 @@ async def sarvam(endpoint, **kwargs):
         return response.json()
 
 
-async def speak(text, language):
+async def speak(text, language, pace=1):
     result = await sarvam("text-to-speech", json={
-        "text": text, "target_language_code": language, "model": "bulbul:v3",
-        "speaker": "shubh", "output_audio_codec": "wav"})
+        "text": text, "target_language_code": language, "model": "bulbul:v4-flash",
+        "speaker": "aparna_en_companion", "pace": pace,
+        "speech_sample_rate": 16000, "output_audio_codec": "wav"})
     return result["audios"][0]
 
 
@@ -88,8 +92,6 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
     mime = request.headers.get("content-type", "").split(";")[0]
     if mime not in ("audio/wav", "audio/webm"):
         raise HTTPException(415, "Use WAV or WebM audio")
-    if provider == "zomato" and not os.getenv("ZOMATO_ACCESS_TOKEN"):
-        raise HTTPException(503, "Set ZOMATO_ACCESS_TOKEN in backend/.env")
     audio = bytearray()
     async for chunk in request.stream():
         audio.extend(chunk)
@@ -107,17 +109,45 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
             raise HTTPException(422, "No speech detected. Please try again.")
         language = speech.get("language_code") or "unknown"
         heard = perf_counter()
+        target = route(transcript)
+        if target and target["tab"] in ("news", "linkedin"):
+            from .speaker import plan_reply
+            from .research import run
+            stage = "Research"
+            plan = await plan_reply(transcript, language)
+            state, answer = await run(target["tab"], plan.query, plan.language == "ta-IN")
+            found = perf_counter()
+            lang = plan.language if state and state["research"]["status"] in ("draft", "ready") else "en-IN"
+            output = await speak(answer, lang)
+            return dict(transcript=transcript, language=language, query=plan.query, answer=answer,
+                        audio=output, screen=state, seconds=[round(heard-start,2),round(found-heard,2),round(perf_counter()-found,2)])
+        if target and target["tab"] != "zomato":
+            answer = "Opening " + target["tab"]
+            output = await speak(answer, "en-IN")
+            return dict(transcript=transcript, language=language, query=None, audio=output,
+                        answer=answer, screen=target, seconds=[round(heard-start, 2), 0, 0])
+        if provider == "zomato" and not credential("ZOMATO_ACCESS_TOKEN"):
+            if target:
+                finish(target["event"], error="token")
+            raise HTTPException(503, "Set ZOMATO_ACCESS_TOKEN in backend/.env")
+        if not target:
+            target = route("zomato")
         stage = "Search"
         normalized = re.sub(r"மசாலா\s*தோசை", "Masala Dosa", transcript)
         kwargs = dict(text=normalized, provider=provider)
         if provider != "zomato":
             kwargs.update(latitude=0, longitude=0)
-        screen = (await asyncio.wait_for(workflow.ainvoke({"request": Search(**kwargs)}), 45))["screen"]
+        try:
+            screen = (await asyncio.wait_for(workflow.ainvoke({"request": Search(**kwargs)}), 45))["screen"]
+        except Exception:
+            finish(target["event"], error="unavailable")
+            raise
+        target = finish(target["event"], screen, error=None if provider == "zomato" else "demo")
         answer = reply(screen, language == "ta-IN")
         found = perf_counter()
         stage = "Speech synthesis"
         output = await speak(answer, "ta-IN" if language == "ta-IN" else "en-IN")
-        return dict(transcript=transcript, language=language, query=screen.get("query"), answer=answer, audio=output,
+        return dict(transcript=transcript, language=language, query=screen.get("query"), answer=answer, audio=output, screen=target,
                     seconds=[round(t, 2) for t in (heard-start, found-heard, perf_counter()-found)])
     except HTTPException:
         raise

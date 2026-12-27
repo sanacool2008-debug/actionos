@@ -1,0 +1,23 @@
+﻿#food{position:absolute;inset:96px 46px 36px;color:#fff1d9;display:flex;flex-direction:column;gap:12px}
+#food[hidden]{display:none}
+#food header{position:static;font:32px Georgia;letter-spacing:0}
+#food header span{margin-left:auto;font:600 14px 'Segoe UI';letter-spacing:1.5px}
+#food form,#food footer,#food header{display:flex;align-items:center;gap:12px}
+#food input,#food button{font:600 18px 'Segoe UI';border-radius:15px;min-height:54px;background:#422c40;color:inherit;padding:0 22px}
+#food input{flex:1;min-width:0;border:1px solid #a27859;background:#211727}
+#food button.gold{background:#ffca7c;color:#261726}
+#food footer{justify-content:space-between;font-size:16px;color:#f4d8b2}
+#food .scroll{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-color:#ffca7c #402a3e;scrollbar-gutter:stable;flex:1;padding-right:10px;min-height:0}
+#food .meal{display:grid;grid-template-columns:50px 1fr 150px;align-items:center;gap:14px;width:100%;padding:13px 21px;margin-bottom:9px;text-align:left;background:#392636eb;border:1px solid #e7b86a24}
+#food .num{display:grid;place-items:center;border-radius:50%;width:40px;height:40px;background:#563442;color:#ffcc83;font:19px Georgia}
+#food .meal strong{font-size:20px;overflow-wrap:anywhere}
+#food .meal small{display:block;font:16px 'Segoe UI';color:#dfc5b6;letter-spacing:0;margin-top:3px}
+#food .price{color:#ffca7c;text-align:right;font-size:21px}
+#food .bill{display:flex;align-items:center;justify-content:space-between;gap:26px;background:#301f30ed;border-radius:22px;padding:22px 32px}
+#food .bill div{flex:1;overflow-wrap:anywhere}
+#food .bill p{font-size:18px;margin:10px 0}
+#food .bill b{float:right;color:#ffca7c}
+#food h2{font:28px Georgia;margin:0 0 14px}
+#food .qr{width:246px;height:246px;flex-shrink:0;background:white}
+#food .tip{color:#ffca7c;font-size:17px}
+#food .scroll:focus-visible{outline:1px solid #ffca7c}

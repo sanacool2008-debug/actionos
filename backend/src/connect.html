@@ -1,0 +1,64 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ActionOS Connect</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#542739,transparent 50%),#191220;color:#fff1d9;font:17px/1.45 system-ui;min-height:100vh}
+main{max-width:480px;margin:auto;padding:44px 22px}small{color:#ffca7c;letter-spacing:3px}h1{font:40px Georgia;margin:14px 0}p{color:#e4cabb;font-size:15px}
+button,input,select{font:inherit;padding:13px 14px;border-radius:14px;min-height:50px;width:100%;border:1px solid #715060;background:#281b2a;color:inherit;margin:6px 0 14px}
+button{background:#ffca7c;color:#281926;font-weight:600;cursor:pointer}label{font-size:15px}#list div{border-bottom:1px solid #664655;padding:10px 0}
+.secondary{background:transparent;color:#ffda9f}#list button{font-size:14px;padding:6px;width:auto;margin-left:8px}#status{color:#ffc283}
+</style>
+<main><small>ACTIONOS &nbsp; / &nbsp; MADURAI</small><h1>Connect</h1>
+<form id="pair"><p>Enter the code from your ActionOS host. Check the certificate fingerprint before entering credentials.</p>
+<label>Pairing code<input name="pin" required inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></label><button>Pair phone</button></form>
+<div id="manage" hidden><div id="list"></div>
+<h2>Add a connection</h2>
+<form id="save"><label>Service<select id="service"><option>Sarvam</option><option>Zomato</option><option>Swiggy</option><option>LinkedIn</option><option>Firecrawl</option><option>Tavily</option><option value="mcp">Custom MCP server</option></select></label>
+<div id="custom" hidden><label>Server name<input id="name" maxlength="48" placeholder="My news service"></label>
+<label>HTTPS endpoint<input type="url" id="endpoint" placeholder="https://example.org/mcp"></label>
+<p>Registration only. Tools stay inactive until reviewed.</p></div>
+<label>API key or access token<input type="password" id="token" autocomplete="off" required></label>
+<p>Saving the same name replaces its stored credentials. Tokens are never displayed here.</p>
+<button>Save connection</button></form><button id="lock" class="secondary">Lock setup</button></div>
+<p role="status" id="status"></p></main>
+<script>
+const el=id=>document.getElementById(id)
+async function call(path,data){
+ const res=await fetch('/'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(res.status===401){location.reload();return}
+ const body=await res.json()
+ if(!res.ok)throw Error(body.detail||'Unable to connect')
+ return body
+}
+async function run(fn){
+ el('status').textContent=''
+ try{await fn()}catch(e){el('status').textContent=e.message}
+}
+async function refresh(){
+ const entries=await call('entries')
+ el('list').replaceChildren()
+ for(const item of entries){
+  const row=document.createElement('div'),btn=document.createElement('button')
+  row.textContent=item.name+' · '+item.kind
+  btn.textContent='Remove';btn.className='secondary'
+  btn.onclick=()=>run(async()=>{if(confirm('Remove '+item.name+'?')){await call('entries',{action:'remove',name:item.name});await refresh()}})
+  row.append(btn);el('list').append(row)
+ }
+}
+el('pair').onsubmit=e=>{e.preventDefault();run(async()=>{
+ await call('pair',e.target.elements.pin.value);e.target.reset()
+ el('pair').hidden=true;el('manage').hidden=false;await refresh()
+})}
+el('service').onchange=()=>{
+ const custom=el('service').value==='mcp'
+ el('custom').hidden=!custom;el('token').required=!custom;el('token').value=''
+ for(const id of ['name','endpoint'])el(id).disabled=!custom
+}
+el('save').onsubmit=e=>{e.preventDefault();run(async()=>{
+ const service=el('service').value,custom=service==='mcp'
+ await call('entries',{kind:custom?'mcp':'provider',name:custom?el('name').value:service,
+  endpoint:custom?el('endpoint').value:'',token:el('token').value})
+ e.target.reset();el('service').onchange();await refresh();el('status').textContent='Saved on your ActionOS host.'
+})}
+el('lock').onclick=()=>run(async()=>{await call('lock',{});location.reload()})
+</script></html>

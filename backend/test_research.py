@@ -1,0 +1,109 @@
+import unittest
+import base64
+import io
+import wave
+import emoji
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from backend.src.main import app
+from backend.src import panel, research, speaker
+from backend.panel_bridge import frames
+
+
+class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    def test_emoji_limits(self):
+        body = "Voice technology.\n\nAI helps developers.\n\nTeam collaboration.\n\n#VoiceAI"
+        for icons in ("", "🎙️", "👩🏽‍💻🇮🇳", "🌍🎙️👩🏽‍💻", "🤖💡📌☁️🔎💬🌍🚀"):
+            draft = research.prepare_post(icons + body, "Voice AI")
+            self.assertEqual(emoji.emoji_count(draft), min(6, max(3, emoji.emoji_count(icons))))
+            self.assertTrue(draft.endswith("#VoiceAI"))
+            self.assertEqual(research.prepare_post(draft, "Voice AI"), draft)
+        self.assertIn("🎙️", research.prepare_post(body, "Voice AI"))
+        for size in (1499, 1800):
+            draft = research.prepare_post(("A full sentence. " * 120)[:size] + "\n\n#AI", "AI")
+            self.assertLessEqual(len(draft), 1500)
+            self.assertEqual(emoji.emoji_count(draft), 3)
+            self.assertTrue(draft.endswith("#AI"))
+
+    def test_long_post_and_publish_states(self):
+        text = "Hook.\n\n" + ("A complete paragraph. " * 9 + "\n\n") * 10 + "Conclusion.\n\n#AI #Voice"
+        fitted = research.fit_post(text)
+        self.assertTrue(1200 <= len(fitted) <= 1500)
+        self.assertTrue(fitted.startswith("Hook."))
+        self.assertTrue(fitted.endswith("Conclusion.\n\n#AI #Voice"))
+        for status, mode in (("draft", 1), ("posting", 2), ("published", 3), ("error", 3)):
+            state = research.update("linkedin", status, "A" * 1500)
+            lines = list(frames(state))
+            self.assertTrue(lines[0].startswith(f"BRIEF 92 {mode} "))
+            self.assertEqual(bytes.fromhex("".join(line[5:] for line in lines[1:-1])), b"A"*1500)
+            self.assertTrue(all(len(line)+1 <= 64 for line in lines))
+
+    async def test_news_audio_retry(self):
+        def clip(seconds):
+            data = io.BytesIO()
+            with wave.open(data, "wb") as out:
+                out.setparams((1, 2, 16000, 0, "NONE", ""))
+                out.writeframes(bytes(32000 * seconds))
+            return base64.b64encode(data.getvalue()).decode()
+
+        valid = clip(19)
+        with patch.object(research.voice, "speak", side_effect=[clip(31), valid]) as speak, \
+             patch.object(research, "compact_summary", return_value="Two shorter sentences. Still informative."):
+            result = await speaker.respond("news", "en-IN", "Full original bulletin", None, None)
+            self.assertEqual(result["audio_base64"], valid)
+            speak.assert_awaited_with("Two shorter sentences. Still informative.", "en-IN")
+        with patch.object(research.voice, "speak", side_effect=[TimeoutError(), valid]):
+            result = await speaker.respond("news", "en-IN", "A short briefing.", None, None)
+            self.assertEqual(result["audio_base64"], valid)
+        with patch.object(research.voice, "speak", side_effect=TimeoutError()), \
+             patch.object(speaker, "recovery") as recover:
+            await speaker.respond("news", "en-IN", "A short briefing.", None, None)
+            recover.assert_called_once_with("news", "en-IN", "offline")
+
+    def test_long_news_usb(self):
+        text = "News report.\n" * 50
+        lines = list(frames(dict(page=91, event="a"*16, research=dict(status="ready", text=text))))
+        self.assertTrue(all(len(line.encode()) + 1 <= 64 for line in lines))
+        self.assertEqual(bytes.fromhex("".join(line[5:] for line in lines[1:-1])).decode(), text)
+        self.assertEqual(lines[-1], "DISPLAY")
+
+    def setUp(self):
+        self.enterContext(patch.dict(panel.current))
+        self.enterContext(patch.object(research, "credential", return_value="mock"))
+        self.client = TestClient(app)
+
+    async def test_approval(self):
+        with patch.object(research, "publish", return_value=True) as publish:
+            state = research.update("linkedin", "draft", "Exact copy")
+            self.assertIn("BRIEF 92 1", next(frames(state)))
+            path = "/linkedin/decision"
+            body = dict(event=state["event"], action="discard")
+            self.assertEqual(self.client.post(path, json=body).status_code, 200)
+            body["action"] = "approve"
+            self.assertEqual(self.client.post(path, json=body).status_code, 409)
+            publish.assert_not_called()
+            draft = research.prepare_post("Voice AI.\n\nResearch.\n\nTeamwork.", "Voice AI")
+            body["event"] = research.update("linkedin", "draft", draft)["event"]
+            self.assertEqual(self.client.post(path, json=body).json()["research"]["status"], "published")
+            self.assertEqual(self.client.post(path, json=body).status_code, 409)
+            publish.assert_awaited_once_with(draft, "mock")
+
+    async def test_providers(self):
+        import httpx
+        for tab, host, status in [("linkedin","api.firecrawl.dev","draft"),("news","api.tavily.com","ready")]:
+            article = dict(url="https://example.org", title="Example", content="News", description="Web")
+            response = httpx.Response(200, request=httpx.Request("POST","https://example.org"),
+                                      json={"results":[article], "data":{"web":[article]}})
+            long_post = ("Spoken requests now become reviewed drafts.\n\n"
+                         + "ActionOS turns one sentence into a grounded, publishable post. " * 8
+                         + "\n\n#VoiceAI #BuildInPublic")
+            with patch("httpx.AsyncClient.post", return_value=response) as post, patch.object(
+                    research.voice,"sarvam",return_value={"choices":[{"message":{"content":
+                    'Detailed account of events.\nSUMMARY: A concise summary. More details.' if tab=="news" else long_post}}]}) as sarvam:
+                state, answer = await research.run(tab,"Space")
+                self.assertIn("summary" if tab=="news" else "review",answer)
+                self.assertEqual(state["research"]["status"],status)
+                self.assertIn(host,post.await_args.args[0])
+                self.assertEqual(post.await_args.kwargs["json"]["query"],"Space")
+                self.assertEqual(sarvam.await_args.kwargs["json"]["max_tokens"],
+                                 512 if tab=="news" else 1024)

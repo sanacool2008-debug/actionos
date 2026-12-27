@@ -1,3 +1,6 @@
+from .panel import router as panel_router, select
+from .food_panel import finish
+from .vault import credential
 import asyncio
 import os
 from pathlib import Path
@@ -12,6 +15,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 app = FastAPI(title="ActionOS", version="0.1")
 app.include_router(voice_router)
+from . import research  # register display decisions
+app.include_router(panel_router)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
@@ -22,30 +27,36 @@ def display():
 
 @app.get("/health")
 def health():
-    return {"status": "running", "sarvam_configured": bool(os.getenv("SARVAM_API_KEY")),
-            "swiggy_configured": bool(os.getenv("SWIGGY_ACCESS_TOKEN")),
-            "zomato_configured": bool(os.getenv("ZOMATO_ACCESS_TOKEN"))}
+    return {"status": "running", "sarvam_configured": bool(credential("SARVAM_API_KEY")),
+            "swiggy_configured": bool(credential("SWIGGY_ACCESS_TOKEN")),
+            "zomato_configured": bool(credential("ZOMATO_ACCESS_TOKEN"))}
 
 
 async def run(state):
     provider = state["request"].provider
-    if provider == "swiggy" and not os.getenv("SWIGGY_ACCESS_TOKEN"):
+    if provider == "swiggy" and not credential("SWIGGY_ACCESS_TOKEN"):
         raise HTTPException(503, "Set SWIGGY_ACCESS_TOKEN in backend/.env")
-    if provider == "zomato" and not os.getenv("ZOMATO_ACCESS_TOKEN"):
+    if provider == "zomato" and not credential("ZOMATO_ACCESS_TOKEN"):
         raise HTTPException(503, "Set ZOMATO_ACCESS_TOKEN in backend/.env")
+    ticket = select("zomato")["event"] if provider == "zomato" else None
+    screen = None
     try:
         async with asyncio.timeout(50):
-            return (await workflow.ainvoke(state))["screen"]
+            screen = (await workflow.ainvoke(state))["screen"]
+            return screen
     except TimeoutError:
         raise HTTPException(504, "Provider timeout") from None
     except Exception:
         raise HTTPException(502, "Provider request failed. Check network and API access.") from None
+    finally:
+        if ticket:
+            finish(ticket, screen, error=None if screen else "unavailable")
 
 
 @app.post("/tasks")
 async def task(request: Request):
     """Interpret a transcript with Sarvam, then query Swiggy if a dish is known."""
-    if not os.getenv("SARVAM_API_KEY"):
+    if not credential("SARVAM_API_KEY"):
         raise HTTPException(503, "Set SARVAM_API_KEY in backend/.env")
     return await run({"request": request})
 

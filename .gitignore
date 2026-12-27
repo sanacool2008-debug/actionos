@@ -5,3 +5,9 @@ __pycache__/
 *.log
 voice_e2e_answer.wav
 .sf/
+
+backend/.connect/
+/display/setup.js
+/display/*-preview.png
+/Screenshot *.png
+/speech (*).mp3

@@ -67,6 +67,7 @@ class VoiceTests(unittest.TestCase):
     def test_missing_token(self, interpret, zomato, demo, sarvam):
         with patch.dict("os.environ", clear=False):
             import os
+            sarvam.return_value = {"transcript": "masala dosa", "language_code": "en-IN"}
             del os.environ["ZOMATO_ACCESS_TOKEN"]
             result = self.call()
         self.assertEqual(result.status_code, 503)

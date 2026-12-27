@@ -1,3 +1,4 @@
+from .vault import credential
 import json
 import os
 import sys
@@ -19,7 +20,7 @@ class Intent(BaseModel):
 
 
 async def interpret(text: str) -> Intent:
-    key = os.getenv("SARVAM_API_KEY")
+    key = credential("SARVAM_API_KEY")
     if not key:
         raise RuntimeError("SARVAM_API_KEY missing")
     async with httpx.AsyncClient(timeout=25) as client:
@@ -70,7 +71,7 @@ async def demo(intent, latitude, longitude):
 
 
 async def swiggy(intent: Intent, latitude, longitude):
-    token = os.getenv("SWIGGY_ACCESS_TOKEN")
+    token = credential("SWIGGY_ACCESS_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     async with httpx.AsyncClient(headers=headers, timeout=20) as client:
         async with streamable_http_client("https://mcp.swiggy.com/food", http_client=client) as streams:
@@ -110,7 +111,7 @@ def saved_address_id(response, preferred):
 async def zomato(intent: Intent, *, address_id=None):
     """Use the requested or locally configured address only if saved on this account."""
     preferred = address_id or os.getenv("ZOMATO_ADDRESS_ID", "").strip()
-    token = os.getenv("ZOMATO_ACCESS_TOKEN")
+    token = credential("ZOMATO_ACCESS_TOKEN")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     async with httpx.AsyncClient(headers=headers, timeout=20) as client:
         async with streamable_http_client("https://mcp-server.zomato.com/mcp", http_client=client) as streams:

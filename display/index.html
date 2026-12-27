@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ActionOS | Madurai edition</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#110e19;color:#fff4da;overflow:hidden;font-family:'Segoe UI',sans-serif}
+main{position:absolute;width:1024px;height:600px;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--zoom,1));overflow:hidden}
+#art,.frame,section{position:absolute;inset:0}
+#art{background:linear-gradient(90deg,#150f20f7 0%,#1b1024ca 28%,#25101a28 63%,#2c152015),linear-gradient(#190f23a6,transparent 34%,transparent 60%,#120b1bef),url(madurai.webp) 54% center/cover}
+.frame{inset:15px;border:1px solid #ffd99360;border-radius:22px}
+header{position:absolute;top:36px;left:48px;right:48px;display:flex;align-items:center;gap:13px;font:600 23px 'Segoe UI';letter-spacing:-1px}
+header span{color:#ffce83}small{font:600 12px 'Segoe UI';letter-spacing:2.6px;color:#ffdea1}
+header small{margin-left:auto;background:#211422bb;border:1px solid #efbd764f;border-radius:30px;padding:10px 16px;letter-spacing:2px}
+svg{color:#ffd081;vertical-align:middle}
+.hero{position:absolute;left:58px;top:139px}
+.hero small:before{content:'';display:inline-block;vertical-align:middle;width:36px;height:1px;background:#ffcc80;margin-right:13px}
+h1{font:normal 74px/.99 Georgia;margin:19px 0 14px;letter-spacing:-3px}
+em{color:#ffce86;font-size:82px}p{font-size:19px;margin:0;color:#f3ddc4}
+.dock{position:absolute;bottom:46px;left:48px;display:flex;gap:16px}
+.tile{height:94px;width:298px;border-radius:20px;background:#211725ef;border:1px solid #e9b67669;display:flex;align-items:center;padding:21px;gap:16px}
+.tile:first-child{background:linear-gradient(110deg,#ffe2a6,#ffb658);color:#321b1e}
+.tile svg{color:#ffce86}.tile:first-child svg{color:inherit}
+.tile strong{font-size:21px;font-weight:600}.tile div div{font-size:15px;margin-top:3px;opacity:.8}
+.tile b{margin-left:auto;font:27px Georgia}
+.inner #art:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#17101ff2 0%,#1d1223ed 55%,#1e0e21a8)}
+.inner .hero,.inner .dock{display:none}
+section>*{position:absolute;margin:0;display:flex;align-items:center;white-space:nowrap}
+button{border:0;cursor:pointer;padding:0;transition:filter .12s}
+button:hover{filter:brightness(1.22);box-shadow:inset 0 0 0 2px #ffdc9c}
+button:active{filter:brightness(.77)}button:focus-visible{outline:3px solid white}
+</style><link rel="stylesheet" href="actions.css">
+<link rel="stylesheet" href="food.css"><main><div id="art"><div class="frame"></div>
+<header><svg width="42" height="42" viewBox="-22 -22 44 44" fill="none" stroke="currentColor" stroke-width="1.5">
+<g id="petals"></g><circle r="3" fill="currentColor"/></svg><div>Action<span>OS</span></div><small><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2h7v7H2zM15 2h7v7h-7zM2 15h7v7H2zM14 14h4v4h4m-8 4h4m4-10v3"/></svg> Connect</small></header>
+<div class="hero"><small>TAMIL NADU &nbsp; / &nbsp; INDIA</small><h1>Vanakkam,<br><em>Madurai.</em></h1><p>What can I help you with?</p></div>
+<div class="dock"></div></div><section></section><article id="food" hidden></article></main>
+<script src="menu.js"></script><script src="setup.js"></script><script src="food.js"></script><script src="ui.js"></script></html>

@@ -1,0 +1,4 @@
+header small{display:grid;grid-auto-flow:column;place-items:center;width:164px;height:54px;letter-spacing:.5px;font-size:17px;padding:0 20px;margin-top:-5px}
+.inner header small{visibility:hidden}
+.dock{gap:8px}.tile{width:148px;height:108px;flex-direction:column;padding:16px 0;gap:6px}
+.tile strong{font-size:18px}.tile div div,.tile b{display:none}

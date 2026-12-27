@@ -4,3 +4,9 @@ langgraph>=1,<2
 mcp>=1.20,<2
 python-dotenv>=1,<2
 httpx>=0.28,<1
+
+segno>=1.6,<2
+cryptography>=43
+pywin32; sys_platform == "win32"
+pyserial>=3.5,<4
+emoji>=2.14,<3
