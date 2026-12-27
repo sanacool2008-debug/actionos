@@ -158,14 +158,18 @@ static lv_obj_t *block(lv_obj_t *parent,int x,int y,int w,int h,int target) {
     return box;
 }
 
-static void caption(lv_obj_t *parent,int x,int y,int w,int size,const char *text,bool gold) {
+static int caption(lv_obj_t *parent,int x,int y,int w,int size,const char *text,bool gold) {
     lv_obj_t *label=lv_label_create(parent);
     lv_obj_remove_flag(label,LV_OBJ_FLAG_CLICKABLE);
     lv_label_set_text(label,text);
     lv_obj_set_pos(label,x,y);
-    lv_obj_set_width(label,w);
+    lv_obj_set_style_text_line_space(label,3,0);
+    lv_point_t measured;
+    lv_text_get_size(&measured,text,font(size),0,3,w,LV_TEXT_FLAG_NONE);
+    lv_obj_set_size(label,w,measured.y);
     lv_obj_set_style_text_font(label,font(size),0);
     lv_obj_set_style_text_color(label,lv_color_hex(gold ? 0xffca7c : 0xfff1d9),0);
+    return measured.y;
 }
 
 static void live_button(int x,int w,const char *name,int target) {
@@ -199,14 +203,19 @@ static void live_screen(int id) {
         lv_obj_set_style_bg_color(list,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
         lv_obj_set_style_bg_opa(list,LV_OPA_COVER,LV_PART_SCROLLBAR);
         lv_obj_set_style_width(list,5,LV_PART_SCROLLBAR);
+        int top=0;
         for (int i=0; i<count; i++) {
             const offer_t *item=&offers[i];
-            lv_obj_t *row=block(list,0,i*104,910,96,110+i);
-            caption(row,20,8,700,18,item->dish,false);
+            lv_obj_t *row=block(list,0,top,910,96,110+i);
+            int title_h=caption(row,24,16,670,20,item->dish,false);
             snprintf(text,sizeof(text),"%s  /  %s",item->store,item->eta);
-            caption(row,20,58,850,16,text,true);
+            int info_h=caption(row,24,26+title_h,858,16,text,false);
             snprintf(text,sizeof(text),"Rs. %d.%02d",item->paise/100,item->paise%100);
-            caption(row,726,10,180,18,text,true);
+            caption(row,712,16,180,20,text,true);
+            lv_obj_set_style_text_align(lv_obj_get_child(row,-1),LV_TEXT_ALIGN_RIGHT,0);
+            int height=title_h+info_h+44;
+            lv_obj_set_height(row,height);
+            top+=height+12;
         }
         snprintf(text,sizeof(text),"%d results   /   Swipe to browse",count);
         caption(background,610,518,360,18,text,true);
@@ -220,13 +229,14 @@ static void live_screen(int id) {
     const offer_t *item=&offers[index];
     bool qr=id>=130 && id<150, done=id>=150;
     caption(background,48,98,900,32,done?"Simulation complete":qr?"Non-payable demo QR":"Review your meal",false);
-    caption(background,48,168,580,20,item->dish,true);
-    caption(background,48,234,580,18,item->store,false);
+    int y=166;
+    y+=caption(background,48,y,590,20,item->dish,true)+12;
+    y+=caption(background,48,y,590,18,item->store,false)+24;
     snprintf(text,sizeof(text),"Price Rs. %d.%02d   /   Demo delivery Rs. 30",item->paise/100,item->paise%100);
-    caption(background,48,298,605,18,text,false);
+    y+=caption(background,48,y,605,18,text,false)+22;
     snprintf(text,sizeof(text),"Demo total   Rs. %d.%02d",item->paise/100+30,item->paise%100);
-    caption(background,48,351,570,24,text,true);
-    caption(background,48,421,610,18,"No payment or order will be sent.",false);
+    y+=caption(background,48,y,570,24,text,true)+20;
+    caption(background,48,y,610,18,"No payment or order will be sent.",false);
     if (qr) {
         draw_qr(-1);
         lv_obj_t *image=lv_image_create(background);
