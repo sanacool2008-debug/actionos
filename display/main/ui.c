@@ -600,9 +600,21 @@ static void map_screen(void) {
     }
     bool confirm = !strcmp(map_status,"confirm");
     bool ready = !strcmp(map_status,"ready");
+    if (!strcmp(map_status,"loading")) {
+        lv_obj_t *spinner=lv_spinner_create(background);
+        lv_obj_set_size(spinner,76,76);
+        lv_obj_align(spinner,LV_ALIGN_CENTER,0,-96);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0xffca7c),LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0x714439),LV_PART_MAIN);
+        centered_label(background,32,"Loading map...");
+        lv_obj_align(lv_obj_get_child(background,-1),LV_ALIGN_CENTER,0,-12);
+        caption(background,62,332,900,20,map_place[0]?map_place:"Starting point",false);
+        lv_obj_set_style_text_align(lv_obj_get_child(background,-1),LV_TEXT_ALIGN_CENTER,0);
+        home_button();
+        return;
+    }
     const char *label = map_label;
-    if (!strcmp(map_status,"loading")) label = "Loading map...";
-    else if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
+    if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
     if (ready) {
         lv_obj_t *img = lv_image_create(background);
         lv_image_set_src(img,&map_image);
@@ -611,7 +623,10 @@ static void map_screen(void) {
         lv_obj_set_pos(img,0,0);
     } else {
         caption(background,68,248,900,32,"Maps",true);
-        caption(background,68,308,900,20,"Say a destination or tap Edit to type it.",false);
+        const char *hint=confirm?"Check the destination and tap Go.":
+            !strcmp(map_status,"error")?"Tap Edit to try a different destination.":
+            "Say a destination or tap Edit to type it.";
+        caption(background,68,308,900,20,hint,false);
     }
     // The doubled 512 x 260 map ends at y=520. Keep controls below it.
     lv_obj_t *bar=block(background,0,520,1024,80,-1);
@@ -625,8 +640,7 @@ static void map_screen(void) {
     lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
     lv_label_set_text(summary,label);
     lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
-    if (strcmp(map_status,"loading"))
-        centered_label(block(background,ready?624:(confirm?728:880),532,122,56,221),20,"Edit");
+    centered_label(block(background,ready?624:(confirm?728:880),532,122,56,221),20,"Edit");
     if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
     if (ready) centered_label(block(background,760,532,248,56,205),18,"Favourite Places");
 }
