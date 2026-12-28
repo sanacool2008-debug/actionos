@@ -16,6 +16,39 @@ def jpeg():
 
 
 class MapTests(unittest.IsolatedAsyncioTestCase):
+    async def test_favourites(self):
+        center = maps.coordinates(10,78)
+        with patch.dict(panel.current), patch.object(maps, "_image"), patch.object(maps, "nearby") as nearby:
+            event = panel.select("maps")["event"]
+            panel.current["maps"] = {"status":"ready","place":"City"}
+            maps._image = (event, b"jpeg", center)
+            nearby.return_value = [dict(name=f"Place {i}", rating="4.5 / 5",
+                                        location=maps.coordinates(11, i)) for i in range(7)]
+            async def tap(action, index=None):
+                return await maps.spot_action(maps.SpotAction(event=event,action=action,index=index))
+            await tap("open")
+            await tap("back")
+            await tap("open")
+            state = await tap("page")
+            nearby.assert_awaited_once_with(center)
+            self.assertEqual(state["maps"]["view"],"second")
+            with self.assertRaises(maps.HTTPException):
+                await tap("select",0)
+            chosen = await tap("select",6)
+            self.assertEqual(chosen["maps"]["destination"],maps.coordinates(11,6))
+            self.assertEqual(chosen["maps"]["status"],"confirm")
+            with self.assertRaises(maps.HTTPException):
+                await tap("back")
+
+    async def test_spots_wire(self):
+        from unittest.mock import Mock
+        port = Mock()
+        port.readline.return_value = b"SPOT_SHOWN abcd\n"
+        panel_bridge.spots_view(port, {"event":"abcd","maps":{"view":"first","spots":[
+            {"name":"Museum","rating":"4.5 / 5"}]}})
+        self.assertEqual([c.args[0] for c in port.write.call_args_list], [
+            b"SPOTS abcd 0 1 1 \n", b"SPOT_ROW 4.5 / 5|Museum\n", b"SPOT_VIEW abcd\n"])
+
     async def test_map_speech_uses_current_command(self):
         from backend.src import speaker
         history = {"active": 1, "turns": [{"assistant": "வணக்கம்"}]}

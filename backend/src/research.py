@@ -234,6 +234,15 @@ async def compact_summary(summary, language):
 
 
 async def execute(plan, text):
+    state, answer = await execute_request(plan, text)
+    if plan.language == "ta-IN" and answer and not re.search(r"[\u0b80-\u0bff]", answer):
+        fallback = ("விவரங்களைத் திரையில் பாருங்க." if state and state["research"]["status"] in ("ready", "draft")
+                    else "மறுபடியும் முயற்சி பண்ணலாமா?")
+        answer = await voice.colloquial(answer, fallback)
+    return state, answer
+
+
+async def execute_request(plan, text):
     tamil = plan.language == "ta-IN"
     if plan.tab != "edit":
         return await run(plan.tab, plan.query, tamil)

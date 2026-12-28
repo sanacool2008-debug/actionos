@@ -24,6 +24,9 @@ def database():
             INSERT OR IGNORE INTO revision VALUES (1,0);
             CREATE TABLE IF NOT EXISTS sessions (
                 id INTEGER PRIMARY KEY, updated REAL, summary TEXT, closed INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS session_language (
+                session INTEGER PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
+                language TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS turns (
                 id INTEGER PRIMARY KEY, session INTEGER REFERENCES sessions ON DELETE CASCADE,
                 user TEXT, assistant TEXT, intent TEXT, topic TEXT, draft TEXT);
@@ -41,16 +44,27 @@ def load():
             version = db.execute("SELECT version FROM revision").fetchone()[0]
             sessions = []
             active = None
+            last_language = None
             for row in db.execute("SELECT * FROM sessions ORDER BY id DESC"):
-                if not sessions and not row["closed"] and time.time() - row["updated"] < 900:
-                    active = row["id"]
+                if not sessions and not row["closed"]:
+                    if time.time() - row["updated"] < 900:
+                        active = row["id"]
+                    saved = db.execute("SELECT language FROM session_language WHERE session=?", (row["id"],)).fetchone()
+                    if saved:
+                        last_language = saved[0]
+                    else:
+                        # Conversations created before language tracking.
+                        turn = db.execute("SELECT assistant FROM turns WHERE session=? AND assistant<>'' ORDER BY id DESC LIMIT 1",
+                                          (row["id"],)).fetchone()
+                        if turn:
+                            last_language = "ta-IN" if any("஀" <= c <= "௿" for c in turn[0]) else "en-IN"
                 facts = dict(db.execute("SELECT name,value FROM facts WHERE session=? ORDER BY rowid DESC LIMIT 20", (row["id"],)))
                 sessions.append(dict(id=row["id"], summary=row["summary"], facts=facts,
                                      updated=datetime.fromtimestamp(row["updated"]).isoformat(timespec="minutes")))
             turns = [dict(r) for r in db.execute(
                 "SELECT session,user,assistant,intent,topic FROM turns ORDER BY id DESC LIMIT 10")]
             draft = db.execute("SELECT draft FROM turns WHERE draft<>'' ORDER BY id DESC LIMIT 1").fetchone()
-            return version, dict(active=active, sessions=sessions, turns=turns[::-1],
+            return version, dict(active=active, last_language=last_language, sessions=sessions, turns=turns[::-1],
                                  last_draft=draft[0] if draft else "")
     except (OSError, sqlite3.Error):
         log.warning("Conversation memory unavailable")
@@ -73,6 +87,7 @@ def save(version, active, user, plan, answer, draft=""):
                        (now, plan.summary, active))
             db.execute("INSERT INTO turns(session,user,assistant,intent,topic,draft) VALUES (?,?,?,?,?,?)",
                        (active, user[:1000], answer[:600], plan.tab, plan.query, draft))
+            db.execute("INSERT OR REPLACE INTO session_language VALUES (?,?)", (active, plan.language))
             for key, value in plan.facts.items():
                 key = key.strip().casefold()
                 if key and value.strip():

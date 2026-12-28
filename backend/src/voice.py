@@ -138,7 +138,7 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
             return {"transcript": transcript}
         language = speech.get("language_code") or "unknown"
         heard = perf_counter()
-        from .speaker import plan_reply, is_tamil
+        from .speaker import plan_reply
         from .research import execute
         stage = "Conversation"
         plan = await plan_reply(transcript, language)
@@ -156,8 +156,6 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
             elif plan.tab in ("news", "linkedin", "edit"):
                 stage = "Research"
                 target, answer = await execute(plan, transcript)
-                if not target or target["research"]["status"] not in ("draft", "ready") or not is_tamil(answer, None):
-                    lang = "en-IN"
             elif plan.tab == "maps":
                 from .maps import preview
                 target = preview(query)

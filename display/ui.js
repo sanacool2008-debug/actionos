@@ -297,7 +297,8 @@ function mapView(data={}) {
   e.preventDefault()
   output.textContent='Loading map...'
   try{
-   const res=await fetch('/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({place:input.value})})
+   const request=data.status==='confirm' && input.value===data.place ? {event:data.event} : {place:input.value}
+   const res=await fetch('/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})
    if(!res.ok)throw Error()
   }catch{output.textContent='Could not reach Maps. Try again.'}
  }
@@ -327,6 +328,47 @@ function mapView(data={}) {
   finally{stream?.getTracks().forEach(t=>t.stop());mic.disabled=false}
  }
  if(data.status==='ready'){
+  function actionButton(label,action,index){
+   const button=document.createElement('button')
+   button.type='button'
+   button.textContent=label
+   button.onclick=async()=>{
+    button.disabled=true
+    try{
+     const res=await fetch('/maps/spots',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:data.event,action,index})})
+     if(!res.ok)throw Error()
+    }catch{
+     button.disabled=false
+     button.textContent='Retry'
+    }
+   }
+   return button
+  }
+  if(data.view && data.view!=='map'){
+   const heading=document.createElement('strong')
+   heading.textContent='Favourite Places'
+   form.replaceChildren(form.querySelector('.back'),heading)
+   if(data.view!=='search')form.append(actionButton('Back to Map','back'))
+   output.className='spots'
+   output.textContent=data.notice||''
+   const first=data.view==='second'?5:0
+   const spots=data.spots||[]
+   spots.slice(first,first+5).forEach((spot,i)=>{
+    const row=actionButton('', 'select', first+i)
+    const name=document.createElement('span'), rating=document.createElement('b')
+    name.textContent=spot.name
+    rating.textContent=spot.rating
+    row.append(name,rating)
+    output.append(row)
+   })
+   const footer=document.createElement('footer')
+   footer.textContent='Google Maps'
+   if(spots.length>5)footer.append(actionButton(first?'Previous':'More Places','page'))
+   output.append(footer)
+   return
+  }
+  form.append(actionButton('Favourite Places','open'))
   const img=new Image()
   img.alt=data.message
   img.onerror=()=>output.textContent='Map unavailable. Tap Go to retry.'
@@ -373,7 +415,8 @@ if(location.pathname==='/panel/'){
    const res=await fetch('/screen',{cache:'no-store'})
    if(res.ok){
     const state=await res.json()
-    if((state.event!==seen || state.kitchen?.view!==seenView) && (seen!==undefined||state.page!==0)){
+    const view=state.maps?.view??state.kitchen?.view
+    if((state.event!==seen || view!==seenView) && (seen!==undefined||state.page!==0)){
      if(state.maps)mapView({...state.maps,event:state.event})
      else if(state.kitchen)kitchenView(state.kitchen,state.event)
      else if(state.research)review(state)
@@ -381,7 +424,7 @@ if(location.pathname==='/panel/'){
      else show(state.page)
     }
     seen=state.event
-    seenView=state.kitchen?.view
+    seenView=view
    }
   }catch{}
   setTimeout(sync,650)

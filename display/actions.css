@@ -34,3 +34,12 @@ section>.kitchen{inset:100px 48px 40px;display:grid;grid-template-rows:48px 320p
 .route .go{background:#ffca7c;color:#251521}
 .route output{height:520px;display:grid;place-items:center;font-size:24px}
 .route img{width:1024px;height:520px}
+.route input{min-width:0}
+.route form strong{flex:1;align-self:center;text-align:center;font-size:28px}
+.route output.spots{width:100%;display:flex;flex-direction:column;padding:12px 36px 24px;gap:12px}
+.spots>button,.spots footer{width:100%;display:flex;align-items:center;justify-content:space-between}
+.spots>button{height:70px;background:#392636;color:#fff1d9}
+.spots span{overflow:hidden;text-overflow:ellipsis;max-width:80%}
+.spots b{color:#ffca7c}
+.spots footer{margin-top:auto;font-size:18px;height:56px}
+.spots footer button{height:100%}

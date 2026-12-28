@@ -130,6 +130,24 @@ def transfer_map(port, state):
     map_ack(port, f"DISPLAYED {event}".encode())
 
 
+def spots_view(port, state):
+    data, event = state["maps"], state["event"]
+    if data.get("view", "map") == "map":
+        port.write(f"SPOT_BACK {event}\n".encode())
+    else:
+        places = data.get("spots", [])
+        first = 5 if data["view"] == "second" else 0
+        rows = places[first:first+5]
+        notice = short(data.get("notice", ""), 88)
+        port.write(f"SPOTS {event} {first} {len(rows)} {len(places)} {notice}\n".encode())
+        for item in rows:
+            label = short(item["name"], 68) or "Attraction"
+            port.write(f"SPOT_ROW {short(item['rating'], 14)}|{label}\n".encode())
+        port.write(f"SPOT_VIEW {event}\n".encode())
+    map_ack(port, f"SPOT_SHOWN {event}".encode())
+    print("P4 confirmed", data.get("view", "map"), flush=True)
+
+
 def serve(serial, name, legacy_kitchen=False):
     last = None
     last_view = None
@@ -146,6 +164,18 @@ def serve(serial, name, legacy_kitchen=False):
                 if last and line == "DISPLAYED " + last:
                     print("P4 confirmed display", flush=True)
                     deadline = None
+                spot = re.fullmatch(r"SPOT_ACTION ([0-9a-f]{16}) (20[567]|21[0-9])", line)
+                if spot and last == spot[1]:
+                    code = int(spot[2])
+                    action = {205: "open", 206: "back", 207: "page"}.get(code, "select")
+                    body = json.dumps(dict(event=last, action=action,
+                                           index=code-210 if code >= 210 else None)).encode()
+                    try:
+                        with urlopen(Request("http://127.0.0.1:8765/maps/spots", body,
+                                             {"Content-Type": "application/json"}), timeout=20):
+                            pass
+                    except (URLError, TimeoutError):
+                        print("Place action unavailable", flush=True)
                 if last and line == "MAP_GO " + last:
                     body = json.dumps(dict(event=last)).encode()
                     try:
@@ -171,6 +201,8 @@ def serve(serial, name, legacy_kitchen=False):
                 time.sleep(2)
                 continue
             view = state.get("kitchen", {}).get("view")
+            if "maps" in state:
+                view = state["maps"].get("view", "map")
             if last != state["event"] or view != last_view:
                 retries = 0
             elif deadline is not None and time.monotonic() >= deadline and retries < 2:
@@ -180,13 +212,21 @@ def serve(serial, name, legacy_kitchen=False):
                 continue
             if "maps" in state:
                 try:
-                    transfer_map(port, state)
-                    if state["maps"]["status"] == "ready":
-                        print("P4 confirmed map", flush=True)
+                    if last != state["event"] or deadline is not None:
+                        transfer_map(port, state)
+                        if state["maps"]["status"] == "ready":
+                            print("P4 confirmed map", flush=True)
+                        if view != "map":
+                            spots_view(port, state)
+                    else:
+                        spots_view(port, state)
                 except (URLError, TimeoutError, ValueError) as exc:
                     print("Map transfer failed:", exc, flush=True)
+                    if retries < 2:
+                        last, last_view, deadline = state["event"], view, time.monotonic()+1
+                        continue
                     port.write(f"MAP {state['event']} error Map transfer failed. Retry from panel.\n".encode())
-                last, last_view, deadline = state["event"], None, None
+                last, last_view, deadline = state["event"], view, None
                 continue
             for frame in display_frames(state, legacy_kitchen):
                 port.write((frame + "\n").encode())

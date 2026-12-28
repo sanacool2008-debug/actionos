@@ -101,6 +101,8 @@ class ConnectTests(unittest.TestCase):
             lookup.return_value = {"food": {"status": "ready", "items": [
                 {"store": "Cafe", "dish": "Biryani", "paise": 19000},
                 {"store": "Kitchen", "dish": "Mutton Biryani", "paise": 13050}]}}
+            if language == "ta-IN":
+                text = "மட்டன் பிரியாணி ஆர்டர் பண்ணுங்க"
             plan.update(language=language, reply=reply)
             response = request(json.dumps(plan))
             self.assertEqual(response.status_code, 200)
@@ -127,5 +129,6 @@ class ConnectTests(unittest.TestCase):
         (vault.ROOT / "aparna-en-IN-unavailable.json").write_text(json.dumps(
             dict(spoken_response="Search failed", audio_base64=encoded)))
         lookup.return_value = {"food": {"status": "unavailable"}}
+        text = "Order mutton biryani"
         self.assertEqual(request("bad JSON").json()["audio_base64"], encoded)
         lookup.assert_awaited_once_with(panel.current["event"], text, interpreted=True)

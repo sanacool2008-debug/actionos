@@ -2,6 +2,7 @@
 import asyncio
 import io
 import os
+from typing import Literal
 
 import httpx
 import polyline
@@ -70,12 +71,12 @@ def static_url(params, encoded):
         encoded = polyline.encode(points[:-1:stride] + points[-1:])
 
 
-async def show_route(client, key, start, place):
+async def show_route(client, key, start, place, end=None):
     origin = f"{start['latitude']},{start['longitude']}"
     params = [("size", "512x260"), ("format", "jpg"), ("markers", "color:green|label:A|" + origin)]
     summary = "Starting point"
     encoded = None
-    if place:
+    if place and end is None:
         headers = {"X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.location"}
         found = checked(await client.post("https://places.googleapis.com/v1/places:searchText",
             headers=headers, json={"textQuery": place, "maxResultCount": 1,
@@ -84,7 +85,8 @@ async def show_route(client, key, start, place):
             raise MapError("Place not found. Try adding the city.")
         point = found["places"][0]["location"]
         end = coordinates(point["latitude"], point["longitude"])
-        headers["X-Goog-FieldMask"] = "routes.polyline.encodedPolyline,routes.distanceMeters"
+    if end is not None:
+        headers = {"X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.polyline.encodedPolyline,routes.distanceMeters"}
         result = checked(await client.post("https://routes.googleapis.com/directions/v2:computeRoutes",
             headers=headers, json={"origin": {"location": {"latLng": start}},
             "destination": {"location": {"latLng": end}}, "travelMode": "DRIVE"})).json()
@@ -102,7 +104,7 @@ async def show_route(client, key, start, place):
     if image.headers.get("X-Staticmap-API-Warning"):
         raise MapError("Incomplete Google map. Try another destination.")
     await asyncio.to_thread(validate_image, image.content)
-    return summary, image.content
+    return summary, image.content, end or start
 
 
 class RequestMap(BaseModel):
@@ -114,11 +116,13 @@ class RequestMap(BaseModel):
 async def go(request: RequestMap):
     global _image
     place = request.place.strip()
+    destination = None
     if request.event is not None:
         data = panel.current.get("maps", {})
         if panel.current["event"] != request.event or data.get("status") != "confirm":
             raise HTTPException(409, "Destination changed")
         place = data["place"]
+        destination = data.get("destination")
     ticket = panel.select("maps")["event"]
     panel.current["maps"] = {"status": "loading", "place": place}
     _image = None
@@ -132,7 +136,7 @@ async def go(request: RequestMap):
     else:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
-                summary, image = await show_route(client, key, start, place)
+                summary, image, center = await show_route(client, key, start, place, destination)
             message = None
         except MapError as exc:
             message = str(exc)
@@ -144,9 +148,73 @@ async def go(request: RequestMap):
         raise HTTPException(409, "Screen changed")
     event = panel.select("maps")["event"]
     if not message:
-        _image = (event, image)
+        _image = (event, image, center)
     panel.current["maps"] = {"status": "error" if message else "ready", "place": place,
                              "message": message or summary}
+    return dict(panel.current)
+
+
+class SpotAction(BaseModel):
+    event: str
+    action: Literal["open", "back", "page", "select"]
+    index: int | None = Field(default=None, ge=0, le=9)
+
+
+async def nearby(center):
+    headers = {"X-Goog-Api-Key": os.environ["GOOGLE_MAPS_API_KEY"].strip(),
+               "X-Goog-FieldMask": "places.displayName,places.location,places.rating"}
+    body = {"includedTypes": ["tourist_attraction"], "rankPreference": "POPULARITY",
+            "maxResultCount": 10, "languageCode": "en",
+            "locationRestriction": {"circle": {"center": center, "radius": 15000}}}
+    async with httpx.AsyncClient(timeout=10) as client:
+        result = checked(await client.post("https://places.googleapis.com/v1/places:searchNearby",
+                                           headers=headers, json=body)).json()
+    spots = []
+    for item in result.get("places", [])[:10]:
+        point = item["location"]
+        name = " ".join(item["displayName"]["text"].split())[:100]
+        rating = item.get("rating")
+        if name:
+            spots.append({"name": name, "rating": f"{float(rating):.1f} / 5" if rating else "Unrated",
+                          "location": coordinates(point["latitude"], point["longitude"])})
+    return spots
+
+
+@panel.router.post("/maps/spots")
+async def spot_action(request: SpotAction):
+    data = panel.current.get("maps", {})
+    if (panel.current["event"] != request.event or data.get("status") != "ready"
+            or not _image or _image[0] != request.event):
+        raise HTTPException(409, "Map changed")
+    view = data.get("view", "map")
+    spots = data.get("spots", [])
+    if request.action == "open" and view == "map":
+        if spots:
+            data.update(view="first")
+        else:
+            data.update(view="search", notice="Finding attractions nearby...")
+            try:
+                spots = await nearby(_image[2])
+                notice = "" if spots else "No attractions found within 15 km."
+            except MapError as exc:
+                notice = str(exc)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+                notice = "Nearby search unavailable. Go back and retry."
+            if panel.current.get("maps") is not data or data["view"] != "search":
+                raise HTTPException(409, "Map changed")
+            data.update(view="first", spots=spots, notice=notice)
+    elif request.action == "back" and view in ("first", "second"):
+        data.update(view="map")
+    elif request.action == "page" and len(spots) > 5 and view in ("first", "second"):
+        data.update(view="second" if view == "first" else "first")
+    elif request.action == "select" and view in ("first", "second"):
+        i = request.index
+        if i is None or i >= len(spots) or (i >= 5) != (view == "second"):
+            raise HTTPException(409, "Place changed")
+        preview(spots[i]["name"])
+        panel.current["maps"]["destination"] = spots[i]["location"]
+    else:
+        raise HTTPException(409, "Map view changed")
     return dict(panel.current)
 
 

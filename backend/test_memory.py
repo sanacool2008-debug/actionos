@@ -33,6 +33,30 @@ class MemoryTests(unittest.TestCase):
         prompt = self.sarvam.await_args_list[1].kwargs["json"]["messages"][1]["content"]
         return json.loads(prompt.splitlines()[0])["history"]
 
+    def test_follow_up_language_survives_idle_and_resets(self):
+        import asyncio
+        from backend.src.speaker import plan_reply
+        def turn(text, detected, planned, expected, tab="maps"):
+            self.sarvam.side_effect = None
+            self.sarvam.return_value = {"choices":[{"message":{"content":json.dumps(dict(
+                tab=tab, query="Chennai", language=planned, reply="சரி", english_reply="Okay."))}}]}
+            plan = asyncio.run(plan_reply(text, detected))
+            self.assertEqual(plan.language, expected)
+            asyncio.run(plan.remember(text, plan.reply))
+            self.assertEqual(memory.load()[1]["last_language"], expected)
+            return plan
+        turn("Chennai ku route sollu", "en-IN", "en-IN", "ta-IN")
+        with memory.database() as db:
+            db.execute("UPDATE sessions SET updated=0")
+        self.assertIsNone(memory.load()[1]["active"])
+        turn("Madurai", "en-IN", "en-IN", "ta-IN")
+        turn("Show me directions to Chennai", "ta-IN", "ta-IN", "en-IN")
+        follow = turn("Next", "ta-IN", "ta-IN", "en-IN", "chat")
+        self.assertEqual(follow.reply, "Okay.")
+        turn("Switch to Tamil", "en-IN", "en-IN", "ta-IN")
+        memory.control("new")
+        self.assertIsNone(memory.load()[1]["last_language"])
+
     def test_retention(self):
         for n in range(4):
             with patch("backend.src.memory.time.time", return_value=10000 + n*901):
