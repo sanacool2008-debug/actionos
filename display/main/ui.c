@@ -1,6 +1,7 @@
 #include "lvgl.h"
 #include "esp_heap_caps.h"
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,12 +59,18 @@ static void draw_qr(int index) {
 static void render(int id);
 static void map_screen(void);
 static char map_event[17], map_status[12], map_label[100];
+static char map_place[101];
+static lv_obj_t *map_input;
+static bool map_visible;
+static void edit_destination(void);
+static void submit_destination(void);
 static void live_screen(int id);
 static bool has_live_menu;
 static void brief_screen(int page);
 static char review_event[17];
 static bool show_ingredients;
 static int recipe_scroll[2];
+static char recipe_event[17];
 static lv_obj_t *recipe_body;
 static bool publishing;
 static bool publish_result;
@@ -79,6 +86,13 @@ static void publish_timeout(lv_timer_t *timer) {
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id==221) { edit_destination(); return; }
+    if (id==222) { render(93); return; }
+    if (id==223) { submit_destination(); return; }
+    if (id==224) {
+        if (map_input) lv_textarea_set_text(map_input,"");
+        return;
+    }
     if (id >= 205 && id <= 219) {
         printf("SPOT_ACTION %s %d\n",map_event,id);
         fflush(stdout);
@@ -89,9 +103,10 @@ static void navigate(lv_event_t *event) {
         fflush(stdout);
         return;
     }
-    if (id == 203 && recipe_body) {
+    if ((id == 203 || id == 220) && recipe_body) {
+        if (show_ingredients == (id == 203)) return;
         recipe_scroll[show_ingredients] = lv_obj_get_scroll_y(recipe_body);
-        show_ingredients = !show_ingredients;
+        show_ingredients = id == 203;
         render(1);
         return;
     }
@@ -112,6 +127,8 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    map_visible=id==93;
+    map_input=NULL;
     recipe_body=NULL;
     if (publish_timer) {
         lv_timer_delete(publish_timer);
@@ -255,7 +272,118 @@ static int brief_page, staged_page, staged_draft;
 static unsigned long staged_crc;
 static size_t staged_size;
 
+// Split only recognizable leading measurements. Keep free-form entries intact.
+static char *ingredient_name(char *line) {
+    if (line[0]<'0' || line[0]>'9') return line;
+    char *split=line+strspn(line,"0123456789./- ");
+    if (split[-1]!=' ' || !*split) return line;
+    static const char *units[]={"cup","cups","tsp","tbsp","g","kg","ml","l","oz",
+        "teaspoon","teaspoons","tablespoon","tablespoons","grams","cloves","pinch",NULL};
+    for (int i=0;units[i];i++) {
+        size_t n=strlen(units[i]);
+        if (!strncasecmp(split,units[i],n) && split[n]==' ' && split[n+1]) {
+            split+=n+1;
+            break;
+        }
+    }
+    split[-1]=0;
+    return split;
+}
+
+static void recipe_tab(int x, const char *title, int id, bool active) {
+    lv_obj_t *tab=block(background,x,500,198,60,id);
+    centered_label(tab,20,title);
+    if (active) {
+        lv_obj_set_style_bg_color(tab,lv_color_hex(0xffca7c),0);
+        lv_obj_set_style_text_color(lv_obj_get_child(tab,0),lv_color_hex(0x291925),0);
+    }
+}
+
+static bool recipe_screen(void) {
+    // Parse a copy so switching tabs never changes the received recipe.
+    static char copy[sizeof(brief)];
+    strcpy(copy,brief);
+    const char *ing="\n\nINGREDIENTS\n", *method="\n\nMETHOD\n";
+    char *items=strstr(copy,ing);
+    char *steps=items?strstr(items,method):NULL;
+    char *meta=strchr(copy,'\n');
+    if (!steps || !meta || meta>=items) return false;
+    *meta++=0;
+    *items=0;
+    *steps=0;
+    items+=strlen(ing);
+    steps+=strlen(method);
+    char *lines=show_ingredients?items:steps;
+    int count=1;
+    for (char *p=lines;*p;p++) if (*p=='\n') count++;
+
+    lv_obj_t *title=lv_label_create(background);
+    lv_obj_set_pos(title,48,101);
+    lv_obj_set_width(title,452);
+    lv_label_set_long_mode(title,LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(title,font(32),0);
+    lv_obj_set_style_text_color(title,lv_color_hex(0xffca7c),0);
+    lv_label_set_text(title,copy);
+    char total[32];
+    snprintf(total,sizeof(total),"%d %s",count,show_ingredients?"ingredients":"steps");
+    centered_label(block(background,514,98,260,46,-1),18,meta);
+    centered_label(block(background,788,98,188,46,-1),18,total);
+
+    recipe_body=block(background,48,164,928,312,-1);
+    lv_obj_set_style_bg_opa(recipe_body,LV_OPA_TRANSP,0);
+    lv_obj_add_flag(recipe_body,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(recipe_body,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(recipe_body,LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(recipe_body,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(recipe_body,LV_OPA_COVER,LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(recipe_body,5,LV_PART_SCROLLBAR);
+    int y=0, row_height=0, index=0;
+    char *save=NULL;
+    for (char *line=strtok_r(lines,"\n",&save);line;line=strtok_r(NULL,"\n",&save)) {
+        int col=show_ingredients?index%2:0;
+        int width=show_ingredients?450:914;
+        lv_obj_t *card=block(recipe_body,col*464,y,width,68,-1);
+        lv_obj_remove_flag(card,LV_OBJ_FLAG_CLICKABLE);
+        int height;
+        if (show_ingredients) {
+            if (!strncmp(line,"- ",2)) line+=2;
+            char *name=ingredient_name(line);
+            height=caption(card,20,14,width-40,20,name,false)+28;
+            if (name!=line) height+=caption(card,20,height-8,width-40,18,line,true)+6;
+        } else {
+            size_t prefix=strspn(line,"0123456789");
+            if (prefix && !strncmp(line+prefix,". ",2)) line+=prefix+2;
+            char number[12];
+            snprintf(number,sizeof(number),"%d",index+1);
+            lv_obj_t *badge=block(card,16,14,40,40,-1);
+            lv_obj_set_style_radius(badge,LV_RADIUS_CIRCLE,0);
+            lv_obj_set_style_bg_color(badge,lv_color_hex(0x694038),0);
+            centered_label(badge,18,number);
+            height=caption(card,74,20,width-98,20,line,false)+40;
+        }
+        if (height<68) height=68;
+        lv_obj_set_height(card,height);
+        if (height>row_height) row_height=height;
+        if (!show_ingredients || col) {
+            if (col) {
+                lv_obj_set_height(lv_obj_get_child(recipe_body,index-1),row_height);
+                lv_obj_set_height(card,row_height);
+            }
+            y+=row_height+12;
+            row_height=0;
+        }
+        index++;
+    }
+    lv_obj_update_layout(recipe_body);
+    lv_obj_scroll_to_y(recipe_body,recipe_scroll[show_ingredients],LV_ANIM_OFF);
+    home_button();
+    recipe_tab(564,"Ingredients",203,show_ingredients);
+    recipe_tab(778,"Steps",220,!show_ingredients);
+    return true;
+}
+
 static void brief_screen(int page) {
+    if (page==1 && brief_page==1 && recipe_screen()) return;
     if (publishing) {
         caption(background,48,106,924,32,"LinkedIn",false);
         lv_obj_t *body=block(background,48,172,928,302,-1);
@@ -291,26 +419,8 @@ static void brief_screen(int page) {
     lv_obj_set_style_width(body,5,LV_PART_SCROLLBAR);
     const char *content = brief_page==page?brief:
             page==1?"Ask Aparna how to cook your favourite dish.":page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.";
-    static char recipe_view[1501];
-    if (page==1 && brief_page==1) {
-        const char *ingredients=strstr(brief,"\n\nINGREDIENTS\n");
-        const char *method=ingredients?strstr(ingredients,"\n\nMETHOD\n"):NULL;
-        if (method) {
-            if (show_ingredients)
-                snprintf(recipe_view,sizeof(recipe_view),"%.*s",(int)(method-brief),brief);
-            else
-                snprintf(recipe_view,sizeof(recipe_view),"%.*s%s",(int)(ingredients-brief),brief,method);
-            content=recipe_view;
-            recipe_body=body;
-            live_button(696,280,show_ingredients?"Back to steps":"Ingredients",203);
-        }
-    }
     int content_height=caption(body,20,16,878,20,content,false);
     lv_obj_set_style_pad_bottom(body,16,0);
-    if (recipe_body) {
-        lv_obj_update_layout(body);
-        lv_obj_scroll_to_y(body,recipe_scroll[show_ingredients],LV_ANIM_OFF);
-    }
     if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
         live_button(48,160,"Discard",202);
@@ -426,6 +536,63 @@ static void spots_screen(void) {
     if (spot_total>5) live_button(736,240,spot_first?"Previous":"More Places",207);
 }
 
+static void submit_destination(void) {
+    if (!map_input) return;
+    const char *text=lv_textarea_get_text(map_input);
+    while (*text==' ') text++;
+    if (!*text) {
+        lv_textarea_set_text(map_input,"");
+        lv_textarea_set_placeholder_text(map_input,"Enter a destination first");
+        return;
+    }
+    if (!strcmp(text,map_place) && !strcmp(map_status,"confirm"))
+        printf("MAP_GO %s\n",map_event);
+    else
+        printf("MAP_TYPED %s\n",text);
+    fflush(stdout);
+    render(93);
+}
+
+static void keyboard_action(lv_event_t *event) {
+    if (!map_input) return;
+    if (lv_event_get_code(event)==LV_EVENT_CANCEL) render(93);
+    else submit_destination();
+}
+
+static void edit_destination(void) {
+    if (map_input) return;
+    lv_obj_t *cover=block(background,0,0,1024,600,-1);
+    lv_obj_set_style_radius(cover,0,0);
+    lv_obj_set_style_bg_color(cover,lv_color_hex(0x190f20),0);
+    caption(cover,32,30,420,32,"Edit destination",true);
+    centered_label(block(cover,586,18,124,58,224),20,"Clear");
+    centered_label(block(cover,722,18,132,58,222),20,"Cancel");
+    centered_label(block(cover,866,18,126,58,223),20,"Go");
+    map_input=lv_textarea_create(cover);
+    lv_textarea_set_one_line(map_input,true);
+    lv_textarea_set_max_length(map_input,100);
+    lv_textarea_set_accepted_chars(map_input,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ,.-'&/()#:+");
+    lv_obj_set_style_text_font(map_input,font(24),0);
+    lv_obj_set_style_text_color(map_input,lv_color_hex(0xfff1d9),0);
+    lv_obj_set_style_bg_color(map_input,lv_color_hex(0x392636),0);
+    lv_obj_set_style_border_color(map_input,lv_color_hex(0xffca7c),0);
+    lv_obj_set_pos(map_input,32,96);
+    lv_obj_set_size(map_input,960,70);
+    lv_textarea_set_placeholder_text(map_input,"Place, street or landmark");
+    lv_textarea_set_text(map_input,map_place);
+    lv_obj_add_state(map_input,LV_STATE_FOCUSED);
+    lv_obj_t *keyboard=lv_keyboard_create(cover);
+    lv_obj_set_size(keyboard,1024,410);
+    lv_obj_align(keyboard,LV_ALIGN_BOTTOM_MID,0,0);
+    lv_obj_set_style_bg_color(keyboard,lv_color_hex(0x190f20),0);
+    lv_obj_set_style_bg_color(keyboard,lv_color_hex(0x503346),LV_PART_ITEMS);
+    lv_obj_set_style_text_color(keyboard,lv_color_hex(0xfff1d9),LV_PART_ITEMS);
+    lv_obj_set_style_text_font(keyboard,font(24),LV_PART_ITEMS);
+    lv_keyboard_set_textarea(keyboard,map_input);
+    lv_obj_add_event_cb(keyboard,keyboard_action,LV_EVENT_READY,NULL);
+    lv_obj_add_event_cb(keyboard,keyboard_action,LV_EVENT_CANCEL,NULL);
+}
+
 static void map_screen(void) {
     if (spots_open) {
         spots_screen();
@@ -433,9 +600,21 @@ static void map_screen(void) {
     }
     bool confirm = !strcmp(map_status,"confirm");
     bool ready = !strcmp(map_status,"ready");
+    if (!strcmp(map_status,"loading")) {
+        lv_obj_t *spinner=lv_spinner_create(background);
+        lv_obj_set_size(spinner,76,76);
+        lv_obj_align(spinner,LV_ALIGN_CENTER,0,-96);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0xffca7c),LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(spinner,lv_color_hex(0x714439),LV_PART_MAIN);
+        centered_label(background,32,"Loading map...");
+        lv_obj_align(lv_obj_get_child(background,-1),LV_ALIGN_CENTER,0,-12);
+        caption(background,62,332,900,20,map_place[0]?map_place:"Starting point",false);
+        lv_obj_set_style_text_align(lv_obj_get_child(background,-1),LV_TEXT_ALIGN_CENTER,0);
+        home_button();
+        return;
+    }
     const char *label = map_label;
-    if (!strcmp(map_status,"loading")) label = "Loading map...";
-    else if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
+    if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
     if (ready) {
         lv_obj_t *img = lv_image_create(background);
         lv_image_set_src(img,&map_image);
@@ -444,7 +623,10 @@ static void map_screen(void) {
         lv_obj_set_pos(img,0,0);
     } else {
         caption(background,68,248,900,32,"Maps",true);
-        caption(background,68,308,900,20,"Use the voice assistant or enter a destination on the web panel.",false);
+        const char *hint=confirm?"Check the destination and tap Go.":
+            !strcmp(map_status,"error")?"Tap Edit to try a different destination.":
+            "Say a destination or tap Edit to type it.";
+        caption(background,68,308,900,20,hint,false);
     }
     // The doubled 512 x 260 map ends at y=520. Keep controls below it.
     lv_obj_t *bar=block(background,0,520,1024,80,-1);
@@ -452,12 +634,13 @@ static void map_screen(void) {
     lv_obj_set_style_bg_color(bar,lv_color_hex(0x190f20),0);
     centered_label(block(background,16,532,144,56,0),18,"Home");
     lv_obj_t *summary=lv_label_create(bar);
-    lv_obj_set_width(summary,ready ? 560 : (confirm ? 660 : 820));
+    lv_obj_set_width(summary,ready ? 426 : (confirm ? 530 : 680));
     lv_label_set_long_mode(summary,LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(summary,font(20),0);
     lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
     lv_label_set_text(summary,label);
     lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
+    centered_label(block(background,ready?624:(confirm?728:880),532,122,56,221),20,"Edit");
     if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
     if (ready) centered_label(block(background,760,532,248,56,205),18,"Favourite Places");
 }
@@ -468,6 +651,10 @@ static int hex_digit(char c) {
 }
 
 void menu_frame(char *line) {
+    if (!strncmp(line,"MAP_NAME ",9)) {
+        if (strlen(line+9)<sizeof(map_place)) strcpy(map_place,line+9);
+        return;
+    }
     if (!strncmp(line,"SPOTS ",6)) {
         char event[17], message[96]="";
         int first,count_rows,total;
@@ -490,23 +677,26 @@ void menu_frame(char *line) {
         if (strcmp(line+10,map_event) || strcmp(map_status,"ready")) return;
         spots_open=line[5]=='V';
         if (spots_open && spot_received!=spot_count) return;
-        render(93);
+        if (map_visible && !map_input) render(93);
         printf("SPOT_SHOWN %s\n",map_event);
         fflush(stdout);
         return;
     }
-    if (!strncmp(line,"MAP ",4)) {
+    bool update=!strncmp(line,"MAP_UPDATE ",11);
+    if (update || !strncmp(line,"MAP ",4)) {
         char event[17], status_text[12], label[100] = "";
-        if (sscanf(line+4,"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
+        if (sscanf(line+(update?11:4),"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
             strlen(event)!=16 || (strcmp(status_text,"confirm") && strcmp(status_text,"loading")
             && strcmp(status_text,"error"))) return;
+        // A replay can update the cached route without undoing a local Home tap.
+        bool open_map=!update && strcmp(map_event,event);
         strcpy(map_event,event);
         spots_open=false;
         strcpy(map_status,status_text);
         strcpy(map_label,label);
         map_used=0;
         if (!map_pixels) map_pixels=heap_caps_malloc(MAP_BYTES,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        render(93);
+        if (open_map || (map_visible && !map_input)) render(93);
         return;
     }
     if (!strncmp(line,"PX ",3)) {
@@ -530,8 +720,9 @@ void menu_frame(char *line) {
             esp_rom_crc32_le(0,map_pixels,map_used)==crc) {
             map_image=rgb565(map_pixels,512,260);
             strcpy(map_status,"ready");
-            render(93);
-            printf("DISPLAYED %s\n",map_event);
+            bool show=map_visible && !map_input;
+            if (show) render(93);
+            printf("%s %s\n",show?"DISPLAYED":"MAP_CACHED",map_event);
             fflush(stdout);
         }
         return;
@@ -562,8 +753,13 @@ void menu_frame(char *line) {
             publish_result=staged_draft==3 && staged_page==92;
             strcpy(review_event,staged_draft==1 && staged_page==92?staged_event:"");
             if (staged_page==1) {
+                if (strcmp(recipe_event,staged_event)) {
+                    strcpy(recipe_event,staged_event);
+                    recipe_scroll[0]=recipe_scroll[1]=0;
+                } else if (recipe_body) {
+                    recipe_scroll[show_ingredients]=lv_obj_get_scroll_y(recipe_body);
+                }
                 show_ingredients=staged_draft==4;
-                recipe_scroll[0]=recipe_scroll[1]=0;
             }
             brief_page=staged_page;
             render(brief_page);

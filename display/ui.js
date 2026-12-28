@@ -232,11 +232,19 @@ function kitchenView(data={},event){
   return
  }
  view.querySelector('header span').textContent='Serves '+recipe.servings+'   ·   '+recipe.minutes+' min'
- body.innerHTML='<div id="ingredients" hidden><h3>Ingredients</h3></div><div id="steps"><h3>Cooking steps</h3><ol></ol></div>'
- const toggle=document.createElement('button')
- toggle.type='button'
- toggle.className='recipe-toggle'
- view.querySelector('header').append(toggle)
+ const count=document.createElement('span')
+ view.querySelector('header').append(count)
+ body.innerHTML='<div id="ingredients" aria-label="Ingredients" hidden></div><div id="steps" aria-label="Cooking steps"><ol></ol></div>'
+ const tabs=['Ingredients','Steps'].map(name=>{
+  const tab=document.createElement('button')
+  tab.type='button'
+  tab.textContent=name
+  tab.setAttribute('aria-controls',name.toLowerCase())
+  view.querySelector('footer').append(tab)
+  return tab
+ })
+ view.classList.add('has-recipe')
+ input.placeholder='Another dish'
  view.dataset.event=event
  const positions=[0,0]
  view.switchView=ingredients=>{
@@ -247,30 +255,37 @@ function kitchenView(data={},event){
    body.children[index].hidden=false
    body.children[index].scrollTop=positions[index]
   }
-  toggle.textContent=ingredients?'Back to steps':'Ingredients'
-  toggle.setAttribute('aria-controls',ingredients?'steps':'ingredients')
+  count.textContent=ingredients?recipe.ingredients.length+' ingredients':recipe.steps.length+' steps'
+  tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===index)))
  }
  view.switchView(data.view==='ingredients')
- toggle.onclick=async()=>{
-  const ingredients=body.firstElementChild.hidden
+ tabs.forEach((tab,i)=>tab.onclick=async()=>{
+  if(view.pending || !body.children[i].hidden)return
+  const ingredients=i===0
   view.switchView(ingredients)
   view.pending=true
-  toggle.disabled=true
   try{
    const response=await fetch('/kitchen/view',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({event,view:ingredients?'ingredients':'steps'})})
    if(!response.ok)throw Error()
   }catch{
-   toggle.title='Could not sync with the display'
+   tab.title='Could not sync with the display'
   }finally{
    view.pending=false
-   toggle.disabled=false
   }
- }
+ })
  for(const item of recipe.ingredients){
   const label=document.createElement('label'), check=document.createElement('input')
   check.type='checkbox'
-  label.append(check,document.createTextNode(item))
+  const text=document.createElement('span')
+  const parts=item.match(/^(\d[\d./-]*(?: \d+\/\d+)?(?:\s*(?:cups?|tsp|tbsp|kg|g|ml|l|oz|teaspoons?|tablespoons?|grams|cloves|pinch))?)\s+(.+)$/i)
+  text.textContent=parts?parts[2]:item
+  if(parts){
+   const amount=document.createElement('strong')
+   amount.textContent=parts[1]
+   text.append(amount)
+  }
+  label.append(check,text)
   body.firstElementChild.append(label)
  }
  for(const step of recipe.steps){
@@ -279,32 +294,99 @@ function kitchenView(data={},event){
   body.querySelector('ol').append(row)
  }
 }
+function editDestination(form,input){
+ const initial=input.value
+ const pad=document.createElement('div')
+ pad.className='destination-pad'
+ pad.setAttribute('aria-label','Destination keyboard')
+ const controls=[...form.querySelectorAll('button:not(.go)')]
+ const previous=controls.map(button=>button.disabled)
+ controls.forEach(button=>button.disabled=true)
+ input.inputMode='none'
+ const close=cancel=>{
+  if(cancel)input.value=initial
+  pad.remove()
+  controls.forEach((button,i)=>button.disabled=previous[i])
+  input.removeAttribute('inputmode')
+  input.onkeydown=null
+ }
+ input.onkeydown=e=>{if(e.key==='Escape')close(true)}
+ for(const keys of ['1234567890','qwertyuiop','asdfghjkl',"zxcvbnm,.-'",['Cancel','Clear','Space','Backspace']]){
+  const row=document.createElement('div')
+  for(const key of keys){
+   const button=document.createElement('button')
+   button.type='button'
+   button.textContent=key
+   button.onpointerdown=e=>e.preventDefault()
+   button.onclick=()=>{
+    if(key==='Cancel')return close(true)
+    const start=input.selectionStart,end=input.selectionEnd
+    if(key==='Clear')input.value=''
+    else if(key==='Backspace'){
+     const from=start===end?Math.max(0,start-1):start
+     input.setRangeText('',from,end,'end')
+    }else if(input.value.length-(end-start)<input.maxLength){
+     const value=key==='Space'?' ':key
+     input.setRangeText(start===0||input.value[start-1]===' '?value.toUpperCase():value,start,end,'end')
+    }
+    input.focus()
+   }
+   row.append(button)
+  }
+  pad.append(row)
+ }
+ form.parentElement.append(pad)
+ input.focus()
+ input.setSelectionRange(initial.length,initial.length)
+ return close
+}
+let dismissedRoute
 function mapView(data={}) {
+ dismissedRoute=undefined
  closeFood()
  $('main').className='inner'
  const root=$('section')
  root.innerHTML=`<article class="route">
  <form><button type="button" class="back">Home</button>
  <input aria-label="Destination" placeholder="Destination or leave blank for start map" maxlength="100">
- <button type="button" class="mic">Mic</button><button class="go">Go</button></form>
+ <button type="button" class="edit">Edit</button><button type="button" class="mic">Mic</button><button class="go">Go</button></form>
  <output></output></article>`
  const form=root.querySelector('form'), input=form.querySelector('input')
  const mic=form.querySelector('.mic'), output=root.querySelector('output')
  input.value=data.place||''
+ let closePad
+ const edit=form.querySelector('.edit')
+ edit.onclick=()=>{closePad=editDestination(form,input)}
  output.textContent=data.message||(data.status==='loading'?'Loading map...':'Say a destination, check the name and tap Go.')
- form.querySelector('.back').onclick=()=>show(0)
+ const home=form.querySelector('.back')
+ const loading=place=>{
+  form.replaceChildren(home)
+  output.className='route-loading'
+  output.textContent='Loading map...'
+  const destination=document.createElement('span')
+  destination.textContent=place||'Starting point'
+  output.append(destination)
+  home.onclick=()=>{dismissedRoute=place;show(0)}
+ }
+ home.onclick=()=>show(0)
+ if(data.status==='loading'){loading(data.place);return}
  form.onsubmit=async e=>{
   e.preventDefault()
-  output.textContent='Loading map...'
+  if(form.parentElement.querySelector('.destination-pad')){
+   if(!input.value.trim()){input.focus();return}
+   closePad(false)
+  }
+  const place=input.value.trim()
+  loading(place)
   try{
    const request=data.status==='confirm' && input.value===data.place ? {event:data.event} : {place:input.value}
    const res=await fetch('/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)})
    if(!res.ok)throw Error()
-  }catch{output.textContent='Could not reach Maps. Try again.'}
+  }catch{if(form.isConnected)mapView({place,message:'Could not reach Maps. Try again.'})}
  }
  mic.onclick=async()=>{
   let stream
-  mic.disabled=true
+  mic.disabled=edit.disabled=true
   try{
    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,sampleRate:16000}})
    const recorder=new MediaRecorder(stream,{mimeType:'audio/webm'}), chunks=[]
@@ -325,7 +407,7 @@ function mapView(data={}) {
    input.value=result.transcript.slice(0,100)
    output.textContent='Check the destination and tap Go.'
   }catch{output.textContent='Check microphone access and network, or type the destination.'}
-  finally{stream?.getTracks().forEach(t=>t.stop());mic.disabled=false}
+  finally{stream?.getTracks().forEach(t=>t.stop());mic.disabled=edit.disabled=false}
  }
  if(data.status==='ready'){
   function actionButton(label,action,index){
@@ -417,7 +499,10 @@ if(location.pathname==='/panel/'){
     const state=await res.json()
     const view=state.maps?.view??state.kitchen?.view
     if((state.event!==seen || view!==seenView) && (seen!==undefined||state.page!==0)){
-     if(state.maps)mapView({...state.maps,event:state.event})
+     if(state.maps && dismissedRoute!==undefined && state.maps.place===dismissedRoute && state.maps.status!=='confirm'){
+      if(state.maps.status!=='loading')dismissedRoute=undefined
+     }
+     else if(state.maps)mapView({...state.maps,event:state.event})
      else if(state.kitchen)kitchenView(state.kitchen,state.event)
      else if(state.research)review(state)
      else if(state.food && state.food.status!=="demo") openFood(state.food)

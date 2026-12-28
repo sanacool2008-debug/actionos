@@ -112,6 +112,37 @@ class MapTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(maps.MapError,"Place not found"):
                 await maps.show_route(client,"test",start,"missing")
 
+    def test_touch_keyboard(self):
+        from unittest.mock import Mock
+        port = Mock()
+        panel_bridge.transfer_map(port, {"event":"abcd", "maps":{
+            "status":"error","message":"No route", "place":"Chennai Airport"}})
+        self.assertEqual(port.write.call_args_list[0].args[0], b"MAP_NAME Chennai Airport\n")
+        self.assertEqual(panel_bridge.map_request("MAP_TYPED Gate 2, Chennai", "abcd"),
+                         {"place":"Gate 2, Chennai"})
+        self.assertEqual(panel_bridge.map_request("MAP_GO abcd", "abcd"), {"event":"abcd"})
+        for invalid in ("MAP_GO expired", "MAP_TYPED   ", "MAP_TYPED " + "a"*101, "MAP_TYPED a\nb"):
+            self.assertIsNone(panel_bridge.map_request(invalid, "abcd"))
+
+    def test_map_navigation_priority(self):
+        state = {"event":"ready","maps":{"status":"ready","place":"Chennai"}}
+        policy = panel_bridge.map_update_only
+        self.assertTrue(policy(state, None, None, None))  # reconnect
+        self.assertTrue(policy(state, "ready", None, None))  # retry
+        self.assertTrue(policy(state, "preview", "ready", None))  # Go on P4
+        self.assertTrue(policy(state, "loading", None, "Chennai"))
+        self.assertFalse(policy(state, "home", None, None))
+        state["maps"]["status"] = "confirm"
+        self.assertFalse(policy(state, "home", None, "Chennai"))
+
+    def test_background_transfer_ack(self):
+        from unittest.mock import Mock
+        port = Mock()
+        port.readline.side_effect = [b"MAP_CACHED old", b"MAP_CACHED abc"]
+        self.assertFalse(panel_bridge.map_ack(port,b"DISPLAYED abc", b"MAP_CACHED abc"))
+        panel_bridge.transfer_map(port, {"event":"abc","maps":{"status":"confirm","place":"Madurai"}}, update=True)
+        port.write.assert_called_with(b"MAP_UPDATE abc confirm Madurai\n")
+
     def test_usb(self):
         pixels = bytearray()
         class Port:

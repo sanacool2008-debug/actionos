@@ -98,26 +98,31 @@ def main():
         time.sleep(2)
 
 
-def map_ack(port, expected):
+def map_ack(port, expected, cached=None):
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
         line = port.readline().strip()
         if line == expected:
-            return
+            return True
+        if cached and line == cached:
+            return False
         if line.startswith((b"PIXELS ", b"DISPLAYED ")):
             raise ValueError(f"Expected {expected!r}, got {line[:40]!r}")
     raise ValueError(f"Timeout waiting for {expected!r}")
 
 
-def transfer_map(port, state):
+def transfer_map(port, state, *, update=False):
     import io
     from PIL import Image
 
     event = state["event"]
     data = state["maps"]
+    command = "MAP_UPDATE" if update else "MAP"
     label = short(data.get("message") or data["place"], 88)
+    # The footer also contains distance or error text. Only prefill the place.
+    port.write(f"MAP_NAME {short(data.get('place', ''), 100)}\n".encode())
     if data["status"] != "ready":
-        port.write(f"MAP {event} {data['status']} {label}\n".encode())
+        port.write(f"{command} {event} {data['status']} {label}\n".encode())
         return
     with urlopen(f"http://127.0.0.1:8765/maps/{event}.jpg", timeout=3) as response:
         with Image.open(io.BytesIO(response.read())) as image:
@@ -128,7 +133,7 @@ def transfer_map(port, state):
             channels = iter(rgb.tobytes())
             for r, g, b in zip(channels, channels, channels):
                 pixels.extend(((g & 28) << 3 | b >> 3, r & 248 | g >> 5))
-    port.write(f"MAP {event} loading {label}\n".encode())
+    port.write(f"{command} {event} loading {label}\n".encode())
     # Pace USB writes with a device acknowledgement every 64 lines.
     for offset in range(0, len(pixels), 3328):
         chunk = pixels[offset:offset+3328]
@@ -137,7 +142,7 @@ def transfer_map(port, state):
         port.write(b"MAP_ACK\n")
         map_ack(port, f"PIXELS {offset+len(chunk)}".encode())
     port.write(f"MAP_END {zlib.crc32(pixels):08x}\n".encode())
-    map_ack(port, f"DISPLAYED {event}".encode())
+    return map_ack(port, f"DISPLAYED {event}".encode(), f"MAP_CACHED {event}".encode())
 
 
 def spots_view(port, state):
@@ -158,9 +163,26 @@ def spots_view(port, state):
     print("P4 confirmed", data.get("view", "map"), flush=True)
 
 
+def map_request(line, last):
+    if last and line == "MAP_GO " + last:
+        return {"event": last}
+    typed = re.fullmatch(r"MAP_TYPED ([ -~]{1,100})", line)
+    if typed and typed[1].strip():
+        return {"place": typed[1].strip()}
+    return None
+
+
+def map_update_only(state, last, local_result, loading_place):
+    """Only a fresh request from outside the P4 can open a different screen."""
+    data = state["maps"]
+    return (last is None or state["event"] in (last, local_result) or
+            (data["status"] in ("ready", "error") and data["place"] == loading_place))
+
+
 def serve(serial, name, legacy_kitchen=False):
     last = None
     last_view = None
+    local_result = loading_place = None
     retries = 0
     deadline = None
     port = serial.Serial(port=None, baudrate=115200, timeout=1, write_timeout=3)
@@ -182,17 +204,23 @@ def serve(serial, name, legacy_kitchen=False):
                                            index=code-210 if code >= 210 else None)).encode()
                     try:
                         with urlopen(Request("http://127.0.0.1:8765/maps/spots", body,
-                                             {"Content-Type": "application/json"}), timeout=20):
-                            pass
+                                             {"Content-Type": "application/json"}), timeout=20) as response:
+                            local_result = json.load(response)["event"]
                     except (URLError, TimeoutError):
                         print("Place action unavailable", flush=True)
-                if last and line == "MAP_GO " + last:
-                    body = json.dumps(dict(event=last)).encode()
+                route = map_request(line, last)
+                if route:
+                    body = json.dumps(route).encode()
+                    if "place" in route:
+                        port.write(f"MAP_NAME {short(route['place'],100)}\n".encode())
+                    ticket = last or "0000000000000000"
+                    port.write(f"MAP_UPDATE {ticket} loading\n".encode())
                     try:
                         with urlopen(Request("http://127.0.0.1:8765/maps", body,
-                                     {"Content-Type": "application/json"}), timeout=40):
-                            pass
+                                     {"Content-Type": "application/json"}), timeout=40) as response:
+                            local_result = json.load(response)["event"]
                     except (URLError, TimeoutError):
+                        port.write(f"MAP_UPDATE {ticket} error Could not load route. Try again.\n".encode())
                         last = None
                 match = re.fullmatch(r"DECIDE ([0-9a-f]{16}) (approve|discard)", line)
                 if match and match[1] == last:
@@ -221,11 +249,13 @@ def serve(serial, name, legacy_kitchen=False):
                 time.sleep(0.5)
                 continue
             if "maps" in state:
+                update = map_update_only(state, last, local_result, loading_place)
+                loading_place = state["maps"]["place"] if state["maps"]["status"] == "loading" else None
                 try:
                     if last != state["event"] or deadline is not None:
-                        transfer_map(port, state)
+                        visible = transfer_map(port, state, update=update)
                         if state["maps"]["status"] == "ready":
-                            print("P4 confirmed map", flush=True)
+                            print("P4 confirmed map" if visible else "P4 cached map in background", flush=True)
                         if view != "map":
                             spots_view(port, state)
                     else:
@@ -235,9 +265,10 @@ def serve(serial, name, legacy_kitchen=False):
                     if retries < 2:
                         last, last_view, deadline = state["event"], view, time.monotonic()+1
                         continue
-                    port.write(f"MAP {state['event']} error Map transfer failed. Retry from panel.\n".encode())
+                    port.write(f"MAP_UPDATE {state['event']} error Map transfer failed. Retry from panel.\n".encode())
                 last, last_view, deadline = state["event"], view, None
                 continue
+            local_result = loading_place = None
             for frame in display_frames(state, legacy_kitchen):
                 port.write((frame + "\n").encode())
                 time.sleep(0.06)
