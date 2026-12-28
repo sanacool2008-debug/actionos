@@ -11,6 +11,42 @@ from backend.panel_bridge import frames
 
 
 class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_office_lookup_skips_news_and_preserves_display(self):
+        before = dict(panel.current)
+        question = "Who is prime minister of India?"
+        rows = [dict(url=f"https://{host}/", excerpt="Example holds office")
+                for host in ("gov.example", "report.example")]
+        reply = '{"answer":"Example holds office.","hosts":["gov.example","report.example"]}'
+        with patch.object(speaker.memory, "load", return_value=(4, {"active": 2})), \
+             patch.object(research, "search", return_value=rows) as search, \
+             patch.object(research.voice, "sarvam", return_value={
+                 "choices": [{"message": {"content": reply}}]}) as model:
+            plan = await speaker.plan_reply(question, "en-IN")
+            self.assertEqual((plan.tab, plan._version, plan._active), ("knowledge", 4, 2))
+            self.assertEqual(await research.execute(plan, question), (None, "Example holds office."))
+            search.assert_awaited_once_with("current prime minister of india", news=False)
+            model.assert_awaited_once()
+        self.assertEqual(panel.current, before)
+
+    async def test_knowledge_rejects_missing_or_invented_sources(self):
+        with patch.object(research, "search") as search, patch.object(research.voice, "sarvam") as model:
+            self.assertIn("Which fact", await research.knowledge(" ", False))
+            search.assert_not_awaited()
+            search.return_value = [{"url": "https://example.org"}, {"url": "https://www.example.org"}]
+            self.assertIn("couldn't verify", await research.knowledge("office", False))
+            model.assert_not_awaited()
+            search.return_value.append({"url": "https://other.org"})
+            model.return_value = {"choices": [{"message": {"content":
+                '{"answer":"Guess","hosts":["example.org","invented.org"]}'}}]}
+            self.assertIn("couldn't verify", await research.knowledge("office", False))
+            search.side_effect = TimeoutError()
+            self.assertIn("முடியவில்லை", await research.knowledge("office", True))
+
+    def test_office_lookup_excludes_news_and_personal_references(self):
+        for text in ("who is the CEO of my company", "latest news about the president",
+                     "who is the president of that country", "what happened today"):
+            self.assertIsNone(speaker.office_question(text))
+
     async def test_news_retries_bad_format_without_reading_list(self):
         rows = [dict(url="https://example.org/1", title="One report", excerpt="Report")]
         replies = ["An unstructured paragraph.", "[1] One confirmed event.\nSUMMARY: A short overview."]

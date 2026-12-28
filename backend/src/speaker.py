@@ -87,6 +87,16 @@ def conversation_language(text, previous=None):
     return previous
 
 
+def office_question(text):
+    """Recognize short, self-contained public office questions before planning."""
+    match = re.fullmatch(
+        r"(?:who(?: is|['’]s)|name)\s+(?:the\s+)?(?:current\s+)?"
+        r"(prime minister|president|chief minister|ceo|pm)\s+(?:of|for)\s+"
+        r"([a-z][a-z-]*(?: [a-z][a-z-]*){0,5})[?!.]*", text.strip(), re.I)
+    if match and not re.search(r"\b(news|headlines|my|our|me|and|latest|that|this|it|there|your)\b", text, re.I):
+        return f"current {match[1]} of {match[2].rstrip('. ')}"
+
+
 async def plan_reply(text, language):
     command = re.sub(r"^(?:hey )?aparna[, ]+", "", text.strip().casefold()).rstrip(" .!?")
     controls = {
@@ -109,11 +119,23 @@ async def plan_reply(text, language):
         return VoicePlan(tab="chat", language="en-IN", reply=answer)
     version, context = await asyncio.to_thread(memory.load)
     preferred = conversation_language(text, context.get("last_language"))
+    office = office_question(command)
+    if office:
+        plan = VoicePlan(tab="knowledge", query=office, language=preferred or "en-IN",
+                         reply="I'll check that.")
+        plan._version, plan._active = version, context.get("active")
+        return plan
     event = panel.current["event"]
     prompt = """You are Aparna, a warm, easygoing friend. Answer the current request.
 Return only one JSON object with these fields:
-tab: chat for discussion, suggestions, preferences, recall or clarification; news for
-requested latest information; kitchen for a recipe, ingredients, cooking a dish at
+tab: chat for discussion, stable knowledge (e.g. photosynthesis), preferences, recall or clarification.
+Use news only for requested headlines, news briefings or recent events like "what happened today".
+Use knowledge for a specific public fact requiring current verification, including who holds
+an office, who runs a company, or the current population. For "Who is prime minister of India?"
+or "இந்திய பிரதமர் யார்?" use knowledge, query "current prime minister of India".
+Resolve follow-ups into a complete public English query. Never include personal details.
+For knowledge use a short checking message as reply and do not guess the answer.
+Use kitchen for a recipe, ingredients, cooking a dish at
 home or asking how to make it, including in Tamil. For kitchen set query to the resolved
 English dish plus serving count and dietary constraints. Resolve "cook that" from
 recent turns. If no dish is known leave query empty and ask what to cook.
@@ -186,9 +208,9 @@ start fresh unless asked to recall or continue. Admit missing history."""
                 if not re.search(r"zomato|சோமாட்டோ|சொமாட்டோ", text, re.I):
                     plan.tab = "chat"
                 plan.query = ""
-            if plan.tab not in panel.SCREENS and plan.tab not in ("unknown", "chat", "edit"):
+            if plan.tab not in panel.SCREENS and plan.tab not in ("unknown", "chat", "edit", "knowledge"):
                 raise ValueError("Unknown screen")
-            generated = plan.tab in ("news", "linkedin", "edit", "kitchen", "maps") or (
+            generated = plan.tab in ("news", "linkedin", "edit", "knowledge", "kitchen", "maps") or (
                 plan.tab == "zomato" and plan.query.strip())
             if not generated:
                 english = plan.english_reply.strip()
@@ -339,7 +361,7 @@ async def command(request: Request, background: BackgroundTasks):
                     return dict(intent=name, spoken_response="", audio_base64="")
                 await plan.remember(text, answer)
                 return await respond(name, language, answer, None, background)
-            if name in ("news", "linkedin", "edit"):
+            if name in ("news", "linkedin", "edit", "knowledge"):
                 from .research import execute
                 name = "linkedin" if name == "edit" else name
                 state, answer = await execute(plan, text)

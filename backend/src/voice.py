@@ -153,7 +153,7 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
                 target, answer = await run(query, lang == "ta-IN")
                 if not target:
                     raise HTTPException(409, "Recipe request replaced")
-            elif plan.tab in ("news", "linkedin", "edit"):
+            elif plan.tab in ("news", "linkedin", "edit", "knowledge"):
                 stage = "Research"
                 target, answer = await execute(plan, transcript)
             elif plan.tab == "maps":
