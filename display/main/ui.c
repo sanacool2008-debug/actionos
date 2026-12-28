@@ -397,24 +397,34 @@ static size_t map_used;
 static lv_image_dsc_t map_image;
 
 static void map_screen(void) {
-    centered_label(block(background,16,12,128,56,0),18,"Home");
     bool confirm = !strcmp(map_status,"confirm");
     bool ready = !strcmp(map_status,"ready");
     const char *label = map_label;
     if (!strcmp(map_status,"loading")) label = "Loading map...";
     else if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
-    centered_label(block(background,160,12,700,56,-1),20,label);
-    if (confirm) centered_label(block(background,876,12,132,56,204),20,"Go");
     if (ready) {
         lv_obj_t *img = lv_image_create(background);
         lv_image_set_src(img,&map_image);
         lv_image_set_pivot(img,0,0);
         lv_image_set_scale(img,512);
-        lv_obj_set_pos(img,0,80);
+        lv_obj_set_pos(img,0,0);
     } else {
         caption(background,68,248,900,32,"Maps",true);
         caption(background,68,308,900,20,"Use the voice assistant or enter a destination on the web panel.",false);
     }
+    // The doubled 512 x 260 map ends at y=520. Keep controls below it.
+    lv_obj_t *bar=block(background,0,520,1024,80,-1);
+    lv_obj_set_style_radius(bar,0,0);
+    lv_obj_set_style_bg_color(bar,lv_color_hex(0x190f20),0);
+    centered_label(block(background,16,532,144,56,0),18,"Home");
+    lv_obj_t *summary=lv_label_create(bar);
+    lv_obj_set_width(summary,confirm ? 660 : 820);
+    lv_label_set_long_mode(summary,LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(summary,font(20),0);
+    lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
+    lv_label_set_text(summary,label);
+    lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
+    if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
 }
 
 static int hex_digit(char c) {
