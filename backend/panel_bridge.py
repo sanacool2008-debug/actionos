@@ -1,5 +1,6 @@
 """Forward whitelisted public display fields to the P4 USB console."""
 import argparse
+import hashlib
 import json
 import re
 import zlib
@@ -69,20 +70,29 @@ def display_frames(state, legacy_kitchen=False):
     yield from frames(state)
 
 
+P4_SERIAL_SHA256 = "aabba7d74400de6c31f4c610f0522734712ee6288aa90d722b8b684d364541f5"
+
+
 def main():
     import serial
     parser = argparse.ArgumentParser()
-    parser.add_argument("port", help="ESP32-P4 console port, not the ReSpeaker")
+    parser.add_argument("port", help="ESP32-P4 console port or auto for the paired P4")
     parser.add_argument("--legacy-kitchen", action="store_true", help="Use the read-only News text view on older P4 firmware")
     args = parser.parse_args()
     from serial.tools.list_ports import comports
     identity = None
     while True:
         try:
-            device = next((p for p in comports() if p.device == args.port), None)
-            if device and (not identity or device.serial_number == identity):
-                identity = device.serial_number
-                serve(serial, args.port, args.legacy_kitchen)
+            if args.port == "auto":
+                matches = [p for p in comports() if p.serial_number and
+                           hashlib.sha256(p.serial_number.upper().encode()).hexdigest() == P4_SERIAL_SHA256]
+            else:
+                matches = [p for p in comports() if p.device == args.port
+                           and (not identity or (p.serial_number or "").upper() == identity)]
+            if len(matches) == 1:
+                device = matches[0]
+                identity = (device.serial_number or "").upper()
+                serve(serial, device.device, args.legacy_kitchen)
         except (serial.SerialException, OSError) as exc:
             print("Display disconnected, reconnecting:", type(exc).__name__, flush=True)
         time.sleep(2)

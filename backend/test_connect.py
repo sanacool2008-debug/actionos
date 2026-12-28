@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch, AsyncMock
 
 from fastapi.testclient import TestClient
+from cryptography.fernet import Fernet
 from backend.src import vault, panel
 from backend.src.connect import create_app
 
@@ -18,6 +19,7 @@ class ConnectTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.enterContext(patch.object(vault, "ROOT", Path(folder.name)))
         self.enterContext(patch.dict(os.environ, ACTIONOS_DEVICE_TOKEN="mock-device",
+                                     ACTIONOS_VAULT_KEY=Fernet.generate_key().decode(),
                                      APARNA_MEMORY_PATH=str(Path(folder.name) / "memory.db")))
         self.enterContext(patch.dict(panel.current))
         self.client = TestClient(create_app("https://testserver", "12345678"),

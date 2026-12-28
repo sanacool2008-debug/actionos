@@ -88,20 +88,26 @@ def unavailable(port, enabled):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("port")
+    parser.add_argument("port", help="ReSpeaker port or auto for the paired ReSpeaker")
     parser.add_argument("--commands", action="store_true", help="Send post-wake speech to Sarvam via ActionOS")
     parser.add_argument("--playback", action="store_true", help="Enable spoken replies")
     parser.add_argument("--seconds", type=int, default=0)
     args = parser.parse_args()
+    requested = args.port
+    identity = "28:84:85:3A:3C:A4"
     start = time.monotonic()
     while not args.seconds or time.monotonic() - start < args.seconds:
         try:
-            device = next((p for p in comports() if p.device == args.port), None)
-            if device is None:
+            matches = [p for p in comports()
+                       if ((p.serial_number or "").upper() == identity
+                           if requested == "auto" else p.device == requested)]
+            if len(matches) != 1:
                 time.sleep(1)
                 continue
-            if device.vid != 0x303A or (device.serial_number or "").upper() != "28:84:85:3A:3C:A4":
+            device = matches[0]
+            if device.vid != 0x303A or (device.serial_number or "").upper() != identity:
                 raise SystemExit("ReSpeaker S3 identity mismatch")
+            args.port = device.device
             serve(args, start)
         except (serial.SerialException, OSError) as error:
             print("Reopening ReSpeaker after", type(error).__name__, flush=True)
