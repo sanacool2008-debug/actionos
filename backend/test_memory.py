@@ -15,6 +15,64 @@ from backend.src.speaker import VoicePlan
 
 
 class MemoryTests(unittest.TestCase):
+    def test_news_followup_uses_selected_articles_instead_of_saved_post(self):
+        import asyncio
+        from backend.src import research
+        old = VoicePlan(tab="linkedin", query="Old topic", language="en-IN", reply="Review")
+        memory.save(memory.load()[0], None, "Write a post", old, "Review", "Old draft")
+        article = dict(title="New discovery", url="https://example.org/new", excerpt="New evidence")
+        other = dict(title="Other", url="https://example.org/other", excerpt="Other evidence")
+        with patch.object(research, "_briefing", None), \
+             patch.object(research, "search", return_value=[other, article]) as search, \
+             patch.object(research, "compose", side_effect=[
+                 ("1. New discovery", "Science news", [article]),
+                 ("Fresh draft", "Review it", [article])]) as compose:
+            asyncio.run(research.run("news", "science"))
+            self.sarvam.side_effect = [{"transcript": "Create a LinkedIn post for that news",
+                                        "language_code": "en-IN"}, {"audios": ["test"]}]
+            result = self.client.post("/voice", content=b"x"*120, headers={"content-type":"audio/wav"})
+            self.assertEqual(result.status_code, 200, result.text)
+            search.assert_awaited_once_with("science", True)
+            compose.assert_awaited_with("1. New discovery", [article], False, False)
+            self.assertEqual(panel.current["research"]["status"], "draft")
+            self.assertEqual(memory.load()[1]["last_draft"], "Fresh draft")
+            self.assertNotIn("excerpt", str(panel.current))
+
+    def test_missing_briefing_does_not_search_or_edit(self):
+        from backend.src import research
+        panel.select("home")
+        with patch.object(research, "search") as search:
+            result = self.client.post("/screen", json={"text":"Create a LinkedIn post about that news"})
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("Which news", result.json()["answer"])
+            self.assertEqual(panel.current["tab"], "home")
+            search.assert_not_awaited()
+
+    def test_replaced_briefing_cannot_be_used_by_pending_request(self):
+        import asyncio
+        from backend.src import research, speaker
+        news = research.update("news", "ready", "First story")
+        request = "Turn this into a LinkedIn post"
+        plan = asyncio.run(speaker.plan_reply(request, "en-IN"))
+        with patch.object(research, "_briefing", (news["event"], "First story", [{}])), \
+             patch.object(research, "run") as run:
+            replacement = research.update("news", "ready", "Second story")
+            state, answer = asyncio.run(research.execute(plan, request))
+            self.assertIsNone(state)
+            self.assertIn("Which news", answer)
+            run.assert_not_called()
+            self.assertEqual(panel.current["event"], replacement["event"])
+
+    def test_explicit_linkedin_topic_after_news_still_searches_new_topic(self):
+        from backend.src import research
+        old = VoicePlan(tab="linkedin", query="Cloud", language="en-IN", reply="Review")
+        memory.save(memory.load()[0], None, "Write a post", old, "Review", "Unrelated draft")
+        research.update("news", "ready", "Today's weather")
+        with patch.object(research, "run", return_value=(None, "No results")) as run:
+            history = self.turn("Write a LinkedIn post about robotics", "linkedin", query="robotics")
+            self.assertNotIn("last_draft", history)
+            run.assert_awaited_once_with("linkedin", "robotics", False)
+
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.dict(os.environ, APARNA_MEMORY_PATH=str(Path(folder) / "memory.db"),
@@ -86,9 +144,52 @@ class MemoryTests(unittest.TestCase):
             self.turn("latest news about that", "news", query="Salesforce")
             run.assert_awaited_once_with("news", "Salesforce", False)
             run.return_value = ({"research":{"status":"draft", "text":"My draft"}}, "Review it")
-            self.turn("turn this into a post", "linkedin", query="Salesforce")
+            self.sarvam.side_effect = [{"transcript":"turn this into a post"}, {"audios":["test"]}]
+            response = self.client.post("/voice", content=b"x"*120, headers={"content-type":"audio/wav"})
+            self.assertEqual(response.status_code, 200, response.text)
             run.assert_awaited_with("linkedin", "Salesforce", False)
         self.assertEqual(memory.load()[1]["last_draft"], "My draft")
+
+    def test_map_post_uses_completed_touch_search_across_sessions(self):
+        from backend.src import maps, research
+        with patch.dict(os.environ, GOOGLE_MAPS_API_KEY="test", MAP_START_LAT="9", MAP_START_LNG="78"), \
+             patch.object(maps, "_image"), patch.object(maps, "show_route") as route:
+            route.return_value = ("2 km", b"jpeg", {})
+            self.client.post("/maps", json={"place":"Madurai Junction"}).raise_for_status()
+            route.side_effect = maps.MapError("No route")
+            self.client.post("/maps", json={"place":"Wrong destination"}).raise_for_status()
+        maps.preview("Unconfirmed place")
+        panel.select("home")
+        memory.control("new")
+        self.turn("Tell me about robots", summary="Robots")
+        with patch.object(research, "run", return_value=(None, "Please review")) as run:
+            request = {"text":"Create a post on last searched map location"}
+            self.client.post("/screen", json=request).raise_for_status()
+            run.assert_awaited_once_with("linkedin", "Madurai Junction", False)
+            memory.control("clear")
+            result = self.client.post("/screen", json=request).json()
+            self.assertIn("public place", result["answer"])
+            run.assert_awaited_once()
+
+    def test_recent_draft_uses_latest_topic_and_filters_old_drafts(self):
+        from backend.src import research
+        memory.remember_map(memory.load(), "Madurai Junction")
+        with patch.object(research, "run", return_value=(None, "Review")) as run:
+            self.client.post("/screen", json={"text":"Create a post"}).raise_for_status()
+            run.assert_awaited_once_with("linkedin", "Madurai Junction", False)
+            self.turn("Tell me about wind turbines")
+            history = self.turn("Create a LinkedIn post", "linkedin", query="Wind turbines")
+            self.assertNotIn("last_draft", history)
+            self.assertEqual([t["intent"] for t in history["turns"]], ["chat"])
+            run.assert_awaited_with("linkedin", "Wind turbines", False)
+
+    def test_private_map_reference_does_not_search(self):
+        from backend.src import research
+        memory.remember_map(memory.load(), "12 Example Street")
+        with patch.object(research, "search") as search:
+            result = self.client.post("/screen", json={"text":"Draft a post about my last location"})
+            self.assertIn("public place", result.json()["answer"])
+            search.assert_not_awaited()
 
     def test_no_dish_keeps_conversation_on_current_screen(self):
         event = panel.current["event"]

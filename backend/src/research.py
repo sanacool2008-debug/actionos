@@ -288,8 +288,20 @@ async def execute(plan, text):
     return state, answer
 
 
+# Keep only the selected articles for the current display event, outside /screen.
+_briefing = None
+
+
 async def execute_request(plan, text):
     tamil = plan.language == "ta-IN"
+    if plan.tab == "linkedin" and plan._from_news:
+        if (not _briefing or _briefing[0] != plan._event or panel.current["event"] != plan._event
+                or panel.current["tab"] != "news"):
+            plan.query = ""
+            return None, "Which news story should I use? Please open the briefing again."
+        _, headlines, articles = _briefing
+        plan.query = " ".join(headlines.split())[:100]
+        return await run("linkedin", headlines, tamil, articles=articles)
     if plan.tab != "edit":
         return await run(plan.tab, plan.query, tamil)
     if not plan._draft:
@@ -321,19 +333,22 @@ async def execute_request(plan, text):
     return update("linkedin", "draft", fit_post(post), sources), answer
 
 
-async def run(tab, query, tamil=False):
+async def run(tab, query, tamil=False, *, articles=None):
+    global _briefing
     news = tab == "news"
     query = " ".join(query.split()) or ("latest top headlines India" if news else "")
     if not re.search(r"[A-Za-z0-9]", anyascii(query)):
         message = "Say create a LinkedIn post about, followed by your topic."
         return update(tab, "start", message), message
     message = "Searching the web for" if news else "Searching the web for the provided topic..."
+    if articles is not None:
+        message = "Writing your LinkedIn post from the news briefing..."
     ticket = progress(tab, "loading", message, query)["event"]
     service = "Tavily" if news else "Firecrawl"
     error = f"Web search failed. Check {service} and try again."
     sources = []
     try:
-        results = await search(query, news)
+        results = articles if articles is not None else await search(query, news)
         if results is None:
             error = f"Connect {service} to search the web."
         elif not results:
@@ -341,7 +356,8 @@ async def run(tab, query, tamil=False):
         else:
             if panel.current["event"] != ticket:
                 return None, "Search replaced."
-            ticket = progress(tab, "loading", "Preparing news" if news else "Writing your LinkedIn post...", query)["event"]
+            if articles is None:
+                ticket = progress(tab, "loading", "Preparing news" if news else "Writing your LinkedIn post...", query)["event"]
             error = "Could not generate a grounded response. Try another topic."
             text, answer, selected = await compose(query, results, news, tamil)
             sources = [dict(title=(f"{i}. " if news else "") + r["title"], url=r["url"])
@@ -357,7 +373,10 @@ async def run(tab, query, tamil=False):
         return None, "Search replaced."
     if not sources:
         return progress(tab, "error", error, query), error
-    return update(tab, "ready" if news else "draft", text, sources), answer
+    state = update(tab, "ready" if news else "draft", text, sources)
+    if news:
+        _briefing = (state["event"], text, selected)
+    return state, answer
 
 
 async def publish(text, token):

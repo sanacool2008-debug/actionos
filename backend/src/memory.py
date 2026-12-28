@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager, closing
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 DEFAULT = Path(__file__).resolve().parents[1] / "data" / "aparna_memory.db"
 log = logging.getLogger(__name__)
@@ -64,11 +65,21 @@ def load():
             turns = [dict(r) for r in db.execute(
                 "SELECT session,user,assistant,intent,topic FROM turns ORDER BY id DESC LIMIT 10")]
             draft = db.execute("SELECT draft FROM turns WHERE draft<>'' ORDER BY id DESC LIMIT 1").fetchone()
+            destination = db.execute(
+                "SELECT topic FROM turns WHERE intent='map_result' ORDER BY id DESC LIMIT 1").fetchone()
             return version, dict(active=active, last_language=last_language, sessions=sessions, turns=turns[::-1],
+                                 last_map=destination[0] if destination else "",
                                  last_draft=draft[0] if draft else "")
     except (OSError, sqlite3.Error):
         log.warning("Conversation memory unavailable")
         return None, {}
+
+
+def remember_map(snapshot, place):
+    version, context = snapshot
+    plan = SimpleNamespace(tab="map_result", query=place, summary="", facts={},
+                           language=context.get("last_language") or "en-IN")
+    save(version, context.get("active"), "", plan, "")
 
 
 def save(version, active, user, plan, answer, draft=""):

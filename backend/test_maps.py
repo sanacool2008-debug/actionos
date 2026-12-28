@@ -96,7 +96,9 @@ class MapTests(unittest.IsolatedAsyncioTestCase):
         ticket = panel.route("Directions to Madurai Junction")
         self.assertEqual(ticket["maps"]["place"], "Madurai Junction")
         client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        with patch.dict("os.environ", GOOGLE_MAPS_API_KEY="test", MAP_START_LAT="9", MAP_START_LNG="78"), patch.object(httpx,"AsyncClient",return_value=client):
+        with patch.dict("os.environ", GOOGLE_MAPS_API_KEY="test", MAP_START_LAT="9", MAP_START_LNG="78"), \
+             patch.object(maps.memory, "load", return_value=(None, {})), \
+             patch.object(httpx,"AsyncClient",return_value=client):
             state = await maps.go(maps.RequestMap(event=ticket["event"]))
         self.assertEqual(state["maps"]["message"], "2.5 km to Madurai Junction")
         self.assertEqual((await maps.picture(state["event"])).body, jpeg())

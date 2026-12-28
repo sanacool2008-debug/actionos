@@ -10,7 +10,7 @@ from fastapi import HTTPException, Response
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from . import panel
+from . import memory, panel
 
 _image = None
 
@@ -126,6 +126,7 @@ async def go(request: RequestMap):
     ticket = panel.select("maps")["event"]
     panel.current["maps"] = {"status": "loading", "place": place}
     _image = None
+    snapshot = await asyncio.to_thread(memory.load) if place else None
     try:
         start = coordinates(os.environ["MAP_START_LAT"], os.environ["MAP_START_LNG"])
         key = os.environ["GOOGLE_MAPS_API_KEY"].strip()
@@ -151,6 +152,10 @@ async def go(request: RequestMap):
         _image = (event, image, center)
     panel.current["maps"] = {"status": "error" if message else "ready", "place": place,
                              "message": message or summary}
+    if not message and snapshot:
+        await asyncio.to_thread(memory.remember_map, snapshot, place)
+        if panel.current["event"] != event:
+            raise HTTPException(409, "Screen changed")
     return dict(panel.current)
 
 

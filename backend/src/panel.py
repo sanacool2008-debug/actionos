@@ -46,8 +46,16 @@ class Transcript(BaseModel):
 
 @router.post("/screen")
 async def transcript(command: Transcript):
+    from .speaker import plan_reply
+    if re.search(r"\bpost\b|போஸ்ட்", command.text, re.I):
+        from .research import execute
+        plan = await plan_reply(command.text, "en-IN")
+        if plan.tab in ("linkedin", "edit"):
+            state, answer = await execute(plan, command.text)
+            await plan.remember(command.text, answer, state)
+            return {**(state or current), "answer": answer}
+        return {**current, "answer": plan.reply}
     if re.search(SCREENS["kitchen"][1], command.text, re.I) and match_tab(command.text) not in ("linkedin", "news"):
-        from .speaker import plan_reply
         from .kitchen import run
         plan = await plan_reply(command.text, "en-IN")
         if plan.tab == "kitchen":
@@ -62,7 +70,6 @@ async def transcript(command: Transcript):
         from .food_panel import lookup
         return await lookup(result["event"], command.text, interpreted=True)
     if result["tab"] in ("news", "linkedin"):
-        from .speaker import plan_reply
         from .research import run
         plan = await plan_reply(command.text, "en-IN")
         state, answer = await run(result["tab"], plan.query, plan.language == "ta-IN")

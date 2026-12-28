@@ -53,9 +53,12 @@ class VoicePlan(BaseModel):
     _active: int | None = None
     _draft: str = ""
     _event: str = ""
+    _from_news: bool = False
 
     async def remember(self, text, answer, state=None):
         research = (state or {}).get("research", {})
+        if self.tab == "news" and research.get("status") == "ready" and research.get("text"):
+            self.query = " ".join(research["text"].split())[:100]
         draft = research["text"] if self.tab in ("linkedin", "edit") and research.get("status") == "draft" else ""
         await asyncio.to_thread(memory.save, self._version, self._active, text, self, answer, draft)
 
@@ -85,6 +88,46 @@ def conversation_language(text, previous=None):
                  r"give me|i want|please|explain|write|create|find|cook|make|read|open|order)\s+\w+", text, re.I):
         return "en-IN"
     return previous
+
+
+def news_post_request(text):
+    """Recognize a request to draft from the briefing, even with an older saved post."""
+    if not re.search(r"\b(?:post|linked\s*in)\b|லிங்க்டின்|போஸ்ட்", text, re.I):
+        return False
+    return bool(re.search(
+        r"\b(?:this|that|these|those|the previous|the above)\s+(?:news|headlines?|briefing|stories|story|updates?)\b"
+        r"|\b(?:news|headlines?) (?:you|we) just\b|(?:இந்த|அந்த)\s*(?:செய்தி|நியூஸ்)", text, re.I))
+
+
+def post_reference(command):
+    """Return the requested context, leaving explicitly named new topics alone."""
+    if not re.search(r"\bpost\b|போஸ்ட்", command, re.I):
+        return None
+    if re.search(r"\b(?:edit|revise|rewrite|shorten|update|discard|publish|cancel)\b", command, re.I):
+        return None
+    if news_post_request(command):
+        return "news"
+    if re.search(r"\b(?:last|previous|that|this|recent|searched|visited)\b", command, re.I):
+        if re.search(r"\b(?:maps?|location|destination|place)\b", command, re.I):
+            return "map_result"
+        if re.search(r"\b(?:recipe|dish|kitchen)\b", command, re.I):
+            return "kitchen"
+        if re.search(r"\b(?:news|briefing|headlines?)\b", command, re.I):
+            return "news"
+    if re.search(r"\b(?:create|write|draft|make|generate|prepare) (?:me )?(?:a |an |one )?"
+                 r"(?:new )?(?:linked\s*in )?post(?: for linked\s*in)?$"
+                 r"|\b(?:turn|make|convert) (?:this|that|it) into (?:a )?(?:linked\s*in )?post$"
+                 r"|\bpost (?:about|on|for|from|based on) (?:this|that|it|the same)$", command, re.I):
+        return "recent"
+    return None
+
+
+def public_place(place):
+    # Do not forward raw coordinates, street addresses or personal aliases to web search.
+    if re.search(r"\d|[@/#]|\b(?:my|home|house|office|work|flat|apartment|street|road|lane|address)\b"
+                 r"|வீடு|முகவரி|அலுவலகம்", place, re.I):
+        return ""
+    return place.strip()
 
 
 def office_question(text):
@@ -126,6 +169,31 @@ async def plan_reply(text, language):
         plan._version, plan._active = version, context.get("active")
         return plan
     event = panel.current["event"]
+    briefing = panel.current.get("research", {})
+    has_news = panel.current["tab"] == "news" and briefing.get("status") == "ready"
+    reference = post_reference(command)
+    last_map = context.pop("last_map", "")
+    recent = [t for t in context.get("turns", []) if t.get("session") == context.get("active")][-3:]
+    topics = [t for t in reversed(recent) if t.get("intent") in
+              ("chat", "news", "map_result", "knowledge", "kitchen", "zomato")]
+    latest = topics[0] if topics else {}
+    if reference == "recent" and latest.get("intent") != "chat":
+        reference = latest.get("intent", "news" if has_news else "recent")
+    if reference and reference != "recent":
+        source = next((t for t in topics if t["intent"] == reference), {})
+        query = source.get("topic", "")
+        if reference == "map_result":
+            query = public_place(last_map)
+            if not query:
+                reply = ("எந்தப் பொது இடத்தைப் பற்றி பதிவு எழுத வேண்டும்?" if preferred == "ta-IN"
+                         else "Which public place should I write about?")
+                return VoicePlan(tab="chat", language=preferred or "en-IN", reply=reply)
+        use_briefing = reference == "news" and has_news
+        plan = VoicePlan(tab="linkedin", language=preferred or ("ta-IN" if language == "ta-IN" else "en-IN"),
+                         query=query[:100], reply="I'll check the topic.")
+        plan._version, plan._active = version, context.get("active")
+        plan._from_news, plan._event = use_briefing or (reference == "news" and not query), event
+        return plan
     prompt = """You are Aparna, a warm, easygoing friend. Answer the current request.
 Return only one JSON object with these fields:
 tab: chat for discussion, stable knowledge (e.g. photosynthesis), preferences, recall or clarification.
@@ -167,6 +235,21 @@ start fresh unless asked to recall or continue. Admit missing history."""
         prompt += f" Speech recognition suggests {language}. Use the wording to resolve mixed speech."
     prompt += " Write english_reply FIRST in idiomatic English, as spoken to an English-only listener. Never transliterate or romanize Tamil in english_reply. Then write reply in the target language."
     kitchen = panel.current.get("kitchen", {})
+    if re.search(r"\b(?:create|write|draft|generate|make|prepare)\b.*\bpost\b", command) and not re.search(
+            r"\b(?:edit|revise|rewrite|shorter|longer|previous|existing)\b", command):
+        context.pop("last_draft", None)
+    if reference == "recent":
+        context = {"active": context.get("active"), "turns": [
+            t for t in reversed(topics) if t["intent"] != "map_result"]}
+        prompt += (" This is a NEW LinkedIn draft. Use tab linkedin. Resolve a public topic "
+                   "only from the recent discussion, prioritizing the latest substantive exchange. "
+                   "If missing, private or ambiguous, leave query empty. Never reuse a saved post.")
+    elif has_news:
+        context["displayed_news"] = briefing["text"]
+        prompt += (" For a new LinkedIn post based on displayed_news, use tab linkedin and "
+                   "query exactly @briefing. Never reuse last_draft for a new topic. "
+                   "Only edit a draft when explicitly asked to revise it. "
+                   "An explicitly named new topic takes priority over displayed_news.")
     if kitchen.get("recipe"):
         context["displayed_recipe"] = kitchen["recipe"]
         prompt += (" For a question about a step or quantity in displayed_recipe use tab chat, "
@@ -185,6 +268,10 @@ start fresh unless asked to recall or continue. Admit missing history."""
             fields = json.loads(result["choices"][0]["message"]["content"])
             if not isinstance(fields, dict):
                 raise ValueError("Expected a voice plan")
+            if reference == "recent":
+                fields["tab"] = "linkedin"
+                if not topics:
+                    fields["query"] = ""
             fields["language"] = preferred or fields.get("language") or ("ta-IN" if language == "ta-IN" else "en-IN")
             if fields.get("tab") == "maps":
                 if fields["language"] == "en-IN":
@@ -229,6 +316,7 @@ start fresh unless asked to recall or continue. Admit missing history."""
             plan._active = context.get("active")
             plan._draft = context.get("last_draft", "")
             plan._event = event
+            plan._from_news = plan.tab == "linkedin" and plan.query.strip() == "@briefing"
             return plan
         except (ValueError, KeyError, TypeError, IndexError):
             if attempt:
