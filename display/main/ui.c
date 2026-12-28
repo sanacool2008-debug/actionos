@@ -61,6 +61,7 @@ static void map_screen(void);
 static char map_event[17], map_status[12], map_label[100];
 static char map_place[101];
 static lv_obj_t *map_input;
+static bool map_visible;
 static void edit_destination(void);
 static void submit_destination(void);
 static void live_screen(int id);
@@ -126,6 +127,7 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    map_visible=id==93;
     map_input=NULL;
     recipe_body=NULL;
     if (publish_timer) {
@@ -661,23 +663,26 @@ void menu_frame(char *line) {
         if (strcmp(line+10,map_event) || strcmp(map_status,"ready")) return;
         spots_open=line[5]=='V';
         if (spots_open && spot_received!=spot_count) return;
-        render(93);
+        if (map_visible && !map_input) render(93);
         printf("SPOT_SHOWN %s\n",map_event);
         fflush(stdout);
         return;
     }
-    if (!strncmp(line,"MAP ",4)) {
+    bool update=!strncmp(line,"MAP_UPDATE ",11);
+    if (update || !strncmp(line,"MAP ",4)) {
         char event[17], status_text[12], label[100] = "";
-        if (sscanf(line+4,"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
+        if (sscanf(line+(update?11:4),"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
             strlen(event)!=16 || (strcmp(status_text,"confirm") && strcmp(status_text,"loading")
             && strcmp(status_text,"error"))) return;
+        // A replay can update the cached route without undoing a local Home tap.
+        bool open_map=!update && strcmp(map_event,event);
         strcpy(map_event,event);
         spots_open=false;
         strcpy(map_status,status_text);
         strcpy(map_label,label);
         map_used=0;
         if (!map_pixels) map_pixels=heap_caps_malloc(MAP_BYTES,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        render(93);
+        if (open_map || (map_visible && !map_input)) render(93);
         return;
     }
     if (!strncmp(line,"PX ",3)) {
@@ -701,8 +706,9 @@ void menu_frame(char *line) {
             esp_rom_crc32_le(0,map_pixels,map_used)==crc) {
             map_image=rgb565(map_pixels,512,260);
             strcpy(map_status,"ready");
-            render(93);
-            printf("DISPLAYED %s\n",map_event);
+            bool show=map_visible && !map_input;
+            if (show) render(93);
+            printf("%s %s\n",show?"DISPLAYED":"MAP_CACHED",map_event);
             fflush(stdout);
         }
         return;
