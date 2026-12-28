@@ -79,6 +79,11 @@ static void publish_timeout(lv_timer_t *timer) {
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id >= 205 && id <= 219) {
+        printf("SPOT_ACTION %s %d\n",map_event,id);
+        fflush(stdout);
+        return;
+    }
     if (id == 204) {
         printf("MAP_GO %s\n",map_event);
         fflush(stdout);
@@ -396,7 +401,36 @@ static uint8_t *map_pixels;
 static size_t map_used;
 static lv_image_dsc_t map_image;
 
+static char spot_names[5][72], spot_ratings[5][16], spot_message[96];
+static int spot_first, spot_count, spot_total, spot_received;
+static bool spots_open;
+
+static void spots_screen(void) {
+    caption(background,48,90,700,32,"Favourite Places",true);
+    caption(background,810,100,190,18,"Google Maps",false);
+    if (!spot_count) caption(background,48,230,910,20,spot_message,false);
+    for (int i=0;i<spot_count;i++) {
+        lv_obj_t *row=block(background,48,148+i*68,928,58,210+spot_first+i);
+        lv_obj_t *name=lv_label_create(row);
+        lv_obj_remove_flag(name,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_width(name,730);
+        lv_label_set_long_mode(name,LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_font(name,font(20),0);
+        lv_obj_set_style_text_color(name,lv_color_hex(0xfff1d9),0);
+        lv_label_set_text(name,spot_names[i]);
+        lv_obj_align(name,LV_ALIGN_LEFT_MID,20,0);
+        caption(row,770,16,150,20,spot_ratings[i],true);
+    }
+    home_button();
+    live_button(226,220,"Back to Map",206);
+    if (spot_total>5) live_button(736,240,spot_first?"Previous":"More Places",207);
+}
+
 static void map_screen(void) {
+    if (spots_open) {
+        spots_screen();
+        return;
+    }
     bool confirm = !strcmp(map_status,"confirm");
     bool ready = !strcmp(map_status,"ready");
     const char *label = map_label;
@@ -418,13 +452,14 @@ static void map_screen(void) {
     lv_obj_set_style_bg_color(bar,lv_color_hex(0x190f20),0);
     centered_label(block(background,16,532,144,56,0),18,"Home");
     lv_obj_t *summary=lv_label_create(bar);
-    lv_obj_set_width(summary,confirm ? 660 : 820);
+    lv_obj_set_width(summary,ready ? 560 : (confirm ? 660 : 820));
     lv_label_set_long_mode(summary,LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(summary,font(20),0);
     lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
     lv_label_set_text(summary,label);
     lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
     if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
+    if (ready) centered_label(block(background,760,532,248,56,205),18,"Favourite Places");
 }
 
 static int hex_digit(char c) {
@@ -433,12 +468,40 @@ static int hex_digit(char c) {
 }
 
 void menu_frame(char *line) {
+    if (!strncmp(line,"SPOTS ",6)) {
+        char event[17], message[96]="";
+        int first,count_rows,total;
+        if (sscanf(line+6,"%16[0-9a-f] %2d %2d %2d %95[^\n]",event,&first,&count_rows,&total,message)<4 ||
+            strcmp(event,map_event) || strcmp(map_status,"ready") || (first!=0 && first!=5) ||
+            total<0 || total>10 || count_rows<0 || count_rows>5 || first+count_rows>total) return;
+        spot_first=first;
+        spot_count=count_rows;
+        spot_total=total;
+        spot_received=0;
+        strcpy(spot_message,message);
+        return;
+    }
+    if (!strncmp(line,"SPOT_ROW ",9)) {
+        if (spot_received<spot_count && sscanf(line+9,"%15[^|]|%71[^\n]",
+                spot_ratings[spot_received],spot_names[spot_received])==2) spot_received++;
+        return;
+    }
+    if (!strncmp(line,"SPOT_VIEW ",10) || !strncmp(line,"SPOT_BACK ",10)) {
+        if (strcmp(line+10,map_event) || strcmp(map_status,"ready")) return;
+        spots_open=line[5]=='V';
+        if (spots_open && spot_received!=spot_count) return;
+        render(93);
+        printf("SPOT_SHOWN %s\n",map_event);
+        fflush(stdout);
+        return;
+    }
     if (!strncmp(line,"MAP ",4)) {
         char event[17], status_text[12], label[100] = "";
         if (sscanf(line+4,"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
             strlen(event)!=16 || (strcmp(status_text,"confirm") && strcmp(status_text,"loading")
             && strcmp(status_text,"error"))) return;
         strcpy(map_event,event);
+        spots_open=false;
         strcpy(map_status,status_text);
         strcpy(map_label,label);
         map_used=0;
