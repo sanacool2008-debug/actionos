@@ -59,6 +59,10 @@ static void draw_qr(int index) {
 static void render(int id);
 static void map_screen(void);
 static char map_event[17], map_status[12], map_label[100];
+static char map_place[101];
+static lv_obj_t *map_input;
+static void edit_destination(void);
+static void submit_destination(void);
 static void live_screen(int id);
 static bool has_live_menu;
 static void brief_screen(int page);
@@ -81,6 +85,13 @@ static void publish_timeout(lv_timer_t *timer) {
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id==221) { edit_destination(); return; }
+    if (id==222) { render(93); return; }
+    if (id==223) { submit_destination(); return; }
+    if (id==224) {
+        if (map_input) lv_textarea_set_text(map_input,"");
+        return;
+    }
     if (id >= 205 && id <= 219) {
         printf("SPOT_ACTION %s %d\n",map_event,id);
         fflush(stdout);
@@ -115,6 +126,7 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    map_input=NULL;
     recipe_body=NULL;
     if (publish_timer) {
         lv_timer_delete(publish_timer);
@@ -522,6 +534,63 @@ static void spots_screen(void) {
     if (spot_total>5) live_button(736,240,spot_first?"Previous":"More Places",207);
 }
 
+static void submit_destination(void) {
+    if (!map_input) return;
+    const char *text=lv_textarea_get_text(map_input);
+    while (*text==' ') text++;
+    if (!*text) {
+        lv_textarea_set_text(map_input,"");
+        lv_textarea_set_placeholder_text(map_input,"Enter a destination first");
+        return;
+    }
+    if (!strcmp(text,map_place) && !strcmp(map_status,"confirm"))
+        printf("MAP_GO %s\n",map_event);
+    else
+        printf("MAP_TYPED %s\n",text);
+    fflush(stdout);
+    render(93);
+}
+
+static void keyboard_action(lv_event_t *event) {
+    if (!map_input) return;
+    if (lv_event_get_code(event)==LV_EVENT_CANCEL) render(93);
+    else submit_destination();
+}
+
+static void edit_destination(void) {
+    if (map_input) return;
+    lv_obj_t *cover=block(background,0,0,1024,600,-1);
+    lv_obj_set_style_radius(cover,0,0);
+    lv_obj_set_style_bg_color(cover,lv_color_hex(0x190f20),0);
+    caption(cover,32,30,420,32,"Edit destination",true);
+    centered_label(block(cover,586,18,124,58,224),20,"Clear");
+    centered_label(block(cover,722,18,132,58,222),20,"Cancel");
+    centered_label(block(cover,866,18,126,58,223),20,"Go");
+    map_input=lv_textarea_create(cover);
+    lv_textarea_set_one_line(map_input,true);
+    lv_textarea_set_max_length(map_input,100);
+    lv_textarea_set_accepted_chars(map_input,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ,.-'&/()#:+");
+    lv_obj_set_style_text_font(map_input,font(24),0);
+    lv_obj_set_style_text_color(map_input,lv_color_hex(0xfff1d9),0);
+    lv_obj_set_style_bg_color(map_input,lv_color_hex(0x392636),0);
+    lv_obj_set_style_border_color(map_input,lv_color_hex(0xffca7c),0);
+    lv_obj_set_pos(map_input,32,96);
+    lv_obj_set_size(map_input,960,70);
+    lv_textarea_set_placeholder_text(map_input,"Place, street or landmark");
+    lv_textarea_set_text(map_input,map_place);
+    lv_obj_add_state(map_input,LV_STATE_FOCUSED);
+    lv_obj_t *keyboard=lv_keyboard_create(cover);
+    lv_obj_set_size(keyboard,1024,410);
+    lv_obj_align(keyboard,LV_ALIGN_BOTTOM_MID,0,0);
+    lv_obj_set_style_bg_color(keyboard,lv_color_hex(0x190f20),0);
+    lv_obj_set_style_bg_color(keyboard,lv_color_hex(0x503346),LV_PART_ITEMS);
+    lv_obj_set_style_text_color(keyboard,lv_color_hex(0xfff1d9),LV_PART_ITEMS);
+    lv_obj_set_style_text_font(keyboard,font(24),LV_PART_ITEMS);
+    lv_keyboard_set_textarea(keyboard,map_input);
+    lv_obj_add_event_cb(keyboard,keyboard_action,LV_EVENT_READY,NULL);
+    lv_obj_add_event_cb(keyboard,keyboard_action,LV_EVENT_CANCEL,NULL);
+}
+
 static void map_screen(void) {
     if (spots_open) {
         spots_screen();
@@ -540,7 +609,7 @@ static void map_screen(void) {
         lv_obj_set_pos(img,0,0);
     } else {
         caption(background,68,248,900,32,"Maps",true);
-        caption(background,68,308,900,20,"Use the voice assistant or enter a destination on the web panel.",false);
+        caption(background,68,308,900,20,"Say a destination or tap Edit to type it.",false);
     }
     // The doubled 512 x 260 map ends at y=520. Keep controls below it.
     lv_obj_t *bar=block(background,0,520,1024,80,-1);
@@ -548,12 +617,14 @@ static void map_screen(void) {
     lv_obj_set_style_bg_color(bar,lv_color_hex(0x190f20),0);
     centered_label(block(background,16,532,144,56,0),18,"Home");
     lv_obj_t *summary=lv_label_create(bar);
-    lv_obj_set_width(summary,ready ? 560 : (confirm ? 660 : 820));
+    lv_obj_set_width(summary,ready ? 426 : (confirm ? 530 : 680));
     lv_label_set_long_mode(summary,LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(summary,font(20),0);
     lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
     lv_label_set_text(summary,label);
     lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
+    if (strcmp(map_status,"loading"))
+        centered_label(block(background,ready?624:(confirm?728:880),532,122,56,221),20,"Edit");
     if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
     if (ready) centered_label(block(background,760,532,248,56,205),18,"Favourite Places");
 }
@@ -564,6 +635,10 @@ static int hex_digit(char c) {
 }
 
 void menu_frame(char *line) {
+    if (!strncmp(line,"MAP_NAME ",9)) {
+        if (strlen(line+9)<sizeof(map_place)) strcpy(map_place,line+9);
+        return;
+    }
     if (!strncmp(line,"SPOTS ",6)) {
         char event[17], message[96]="";
         int first,count_rows,total;
