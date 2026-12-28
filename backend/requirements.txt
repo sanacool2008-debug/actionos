@@ -11,3 +11,6 @@ pywin32; sys_platform == "win32"
 pyserial>=3.5,<4
 emoji>=2.14,<3
 anyascii>=0.3.2,<1
+
+Pillow>=11
+polyline>=2,<3

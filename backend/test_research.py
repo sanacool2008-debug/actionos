@@ -11,6 +11,31 @@ from backend.panel_bridge import frames
 
 
 class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_news_retries_bad_format_without_reading_list(self):
+        rows = [dict(url="https://example.org/1", title="One report", excerpt="Report")]
+        replies = ["An unstructured paragraph.", "[1] One confirmed event.\nSUMMARY: A short overview."]
+        with patch.object(research.voice, "sarvam", side_effect=[
+                {"choices": [{"message": {"content": text}}]} for text in replies]):
+            screen, speech, selected = await research.compose("event", rows, True, False)
+        self.assertEqual(screen, "1. One confirmed event.")
+        self.assertEqual(speech, "A short overview.")
+        self.assertEqual(selected, rows)
+
+    def test_ranked_news(self):
+        rows = [dict(url=f"https://example.org/{n}") for n in range(1, 8)]
+        overview = "The industry is expanding. Demand for skilled workers is rising."
+        lines = ["[3] First development", "[1] Second development", "[3] Repeated source",
+                 "[2] First development.", "[99] Invalid source", "[4] Third development",
+                 "[5] Fourth development", "[6] Fifth development", "[7] Extra development"]
+        screen, speech, selected = research.news_brief("\n".join(lines) + "\nSUMMARY: " + overview, rows)
+        self.assertEqual(selected, [rows[i] for i in (2, 0, 3, 4, 5)])
+        self.assertEqual(speech, overview)
+        self.assertEqual(screen.split("\n\n"), [f"{i}. {word} development" for i, word in
+                         enumerate(("First", "Second", "Third", "Fourth", "Fifth"), 1)])
+        state = research.update("news", "ready", screen)
+        packets = list(frames(state))
+        self.assertEqual(bytes.fromhex("".join(p[5:] for p in packets[1:-1])).decode(), screen)
+
     async def test_linkedin_uses_topic_without_displaying_it_in_progress(self):
         for topic in ("AI in India", "செயற்கை நுண்ணறிவு", "AI மற்றும் கல்வி"):
             def check_screen():
@@ -124,7 +149,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
                          + "\n\n#VoiceAI #BuildInPublic")
             with patch("httpx.AsyncClient.post", return_value=response) as post, patch.object(
                     research.voice,"sarvam",return_value={"choices":[{"message":{"content":
-                    'Detailed account of events.\nSUMMARY: A concise summary. More details.' if tab=="news" else long_post}}]}) as sarvam:
+                    '[1] Detailed account of events.\nSUMMARY: A concise summary. More details.' if tab=="news" else long_post}}]}) as sarvam:
                 state, answer = await research.run(tab,"Space")
                 self.assertIn("summary" if tab=="news" else "review",answer)
                 self.assertEqual(state["research"]["status"],status)

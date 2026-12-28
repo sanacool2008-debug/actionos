@@ -1,6 +1,7 @@
 """One display session for the local, single-worker ActionOS backend."""
 import re
 import secrets
+from typing import Literal
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -32,6 +33,10 @@ def match_tab(text):
 
 def route(text):
     tab = match_tab(text)
+    if tab == "maps":
+        from .maps import preview
+        place = re.sub(r"^.*?\b(?:maps?|directions?|route|navigate|navigation|how to reach|where is|take me to)\b\s*(?:(?:to|for|of)\s+)?", "", text, flags=re.I)
+        return preview(place.strip(" ?."))
     return select(tab) if tab else None
 
 
@@ -41,6 +46,15 @@ class Transcript(BaseModel):
 
 @router.post("/screen")
 async def transcript(command: Transcript):
+    if re.search(SCREENS["kitchen"][1], command.text, re.I) and match_tab(command.text) not in ("linkedin", "news"):
+        from .speaker import plan_reply
+        from .kitchen import run
+        plan = await plan_reply(command.text, "en-IN")
+        if plan.tab == "kitchen":
+            state, answer = await run(plan.query, plan.language == "ta-IN")
+            await plan.remember(command.text, answer)
+            return {**(state or current), "answer": answer}
+        return {**current, "answer": plan.reply}
     result = route(command.text)
     if not result:
         raise HTTPException(422, "Which screen would you like to open?")
@@ -59,6 +73,27 @@ async def transcript(command: Transcript):
 class Dish(BaseModel):
     text: str = Field(min_length=1, max_length=100, pattern=r"\S")
     vegetarian: bool = False
+
+
+@router.post("/kitchen")
+async def kitchen(dish: Dish):
+    from .kitchen import run
+    state, answer = await run(dish.text)
+    return state or dict(current)
+
+
+class RecipeView(BaseModel):
+    event: str
+    view: Literal["ingredients", "steps"]
+
+
+@router.post("/kitchen/view")
+async def recipe_view(selection: RecipeView):
+    data = current.get("kitchen", {})
+    if current["event"] != selection.event or not data.get("recipe"):
+        raise HTTPException(409, "Recipe changed")
+    current["kitchen"] = {**data, "view": selection.view}
+    return {"view": selection.view}
 
 
 @router.post("/menu")
@@ -87,8 +122,10 @@ async def asset(name: str):
 
 
 def select(tab, food=None):
+    current.pop("maps", None)
     current.pop("research", None)
     current.pop("food", None)
+    current.pop("kitchen", None)
     if tab == "zomato":
         current["food"] = food or {"status":"loading","items":[]}
     current.update(tab=tab, page=SCREENS[tab][0], event=secrets.token_hex(8))

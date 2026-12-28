@@ -15,8 +15,8 @@ def short(value, limit):
 
 
 def frames(state):
-    if "research" in state:
-        data = state["research"]
+    if "research" in state or "kitchen" in state:
+        data = state.get("kitchen") or state["research"]
         text = data.get("p4_text", data["text"]) if data["status"] in ("loading", "error") else data["text"]
         mode = {"draft": 1, "posting": 2, "published": 3, "error": 3}.get(data["status"], 0)
         # The P4 console link is ASCII-only: emojis and other non-ASCII
@@ -25,6 +25,8 @@ def frames(state):
         text = re.sub(r"[^\S\n]{2,}", " ", text).strip(" ")
         if not text or len(text) > 1500:
             text, mode = "Open the browser panel to review the full text.", 0
+        if "kitchen" in state and state["page"] == 1 and data.get("view") == "ingredients":
+            mode = 4
         raw = text.encode("ascii")
         yield f"BRIEF {state['page']} {mode} {state['event']} {zlib.crc32(raw)}"
         # Keep each encoded line within one 64-byte USB serial packet.
@@ -48,10 +50,30 @@ def frames(state):
         yield f"SCREEN {int(state['page'])}"
 
 
+def display_frames(state, legacy_kitchen=False):
+    if legacy_kitchen and "kitchen" in state:
+        # Old firmware only accepts scrollable plain text on page 91.
+        data = state["kitchen"]
+        content = data["text"]
+        if data.get("recipe"):
+            title, _, rest = content.partition("\n\nINGREDIENTS\n")
+            ingredients, _, steps = rest.partition("\n\nMETHOD\n")
+            if steps:
+                section = ("INGREDIENTS\n" + ingredients if data.get("view") == "ingredients"
+                           else "STEPS\n" + steps)
+                content = title + "\n\n" + section
+        text = "KITCHEN\n" + content
+        if len(text) > 1500:
+            text = data["text"]
+        state = {**state, "page": 91, "kitchen": {**data, "text": text}}
+    yield from frames(state)
+
+
 def main():
     import serial
     parser = argparse.ArgumentParser()
     parser.add_argument("port", help="ESP32-P4 console port, not the ReSpeaker")
+    parser.add_argument("--legacy-kitchen", action="store_true", help="Use the read-only News text view on older P4 firmware")
     args = parser.parse_args()
     from serial.tools.list_ports import comports
     identity = None
@@ -60,14 +82,57 @@ def main():
             device = next((p for p in comports() if p.device == args.port), None)
             if device and (not identity or device.serial_number == identity):
                 identity = device.serial_number
-                serve(serial, args.port)
+                serve(serial, args.port, args.legacy_kitchen)
         except (serial.SerialException, OSError) as exc:
             print("Display disconnected, reconnecting:", type(exc).__name__, flush=True)
         time.sleep(2)
 
 
-def serve(serial, name):
+def map_ack(port, expected):
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        line = port.readline().strip()
+        if line == expected:
+            return
+        if line.startswith((b"PIXELS ", b"DISPLAYED ")):
+            raise ValueError(f"Expected {expected!r}, got {line[:40]!r}")
+    raise ValueError(f"Timeout waiting for {expected!r}")
+
+
+def transfer_map(port, state):
+    import io
+    from PIL import Image
+
+    event = state["event"]
+    data = state["maps"]
+    label = short(data.get("message") or data["place"], 88)
+    if data["status"] != "ready":
+        port.write(f"MAP {event} {data['status']} {label}\n".encode())
+        return
+    with urlopen(f"http://127.0.0.1:8765/maps/{event}.jpg", timeout=3) as response:
+        with Image.open(io.BytesIO(response.read())) as image:
+            rgb = image.convert("RGB")
+            if rgb.size != (512, 260):
+                raise ValueError("Unexpected map size")
+            pixels = bytearray()
+            channels = iter(rgb.tobytes())
+            for r, g, b in zip(channels, channels, channels):
+                pixels.extend(((g & 28) << 3 | b >> 3, r & 248 | g >> 5))
+    port.write(f"MAP {event} loading {label}\n".encode())
+    # Pace USB writes with a device acknowledgement every 64 lines.
+    for offset in range(0, len(pixels), 3328):
+        chunk = pixels[offset:offset+3328]
+        port.write(b"".join(b"PX " + chunk[i:i+52].hex().encode() + b"\n"
+                            for i in range(0, len(chunk), 52)))
+        port.write(b"MAP_ACK\n")
+        map_ack(port, f"PIXELS {offset+len(chunk)}".encode())
+    port.write(f"MAP_END {zlib.crc32(pixels):08x}\n".encode())
+    map_ack(port, f"DISPLAYED {event}".encode())
+
+
+def serve(serial, name, legacy_kitchen=False):
     last = None
+    last_view = None
     retries = 0
     deadline = None
     port = serial.Serial(port=None, baudrate=115200, timeout=1, write_timeout=3)
@@ -81,6 +146,14 @@ def serve(serial, name):
                 if last and line == "DISPLAYED " + last:
                     print("P4 confirmed display", flush=True)
                     deadline = None
+                if last and line == "MAP_GO " + last:
+                    body = json.dumps(dict(event=last)).encode()
+                    try:
+                        with urlopen(Request("http://127.0.0.1:8765/maps", body,
+                                     {"Content-Type": "application/json"}), timeout=40):
+                            pass
+                    except (URLError, TimeoutError):
+                        last = None
                 match = re.fullmatch(r"DECIDE ([0-9a-f]{16}) (approve|discard)", line)
                 if match and match[1] == last:
                     body = json.dumps(dict(event=last, action=match[2])).encode()
@@ -97,19 +170,31 @@ def serve(serial, name):
             except (URLError, TimeoutError):
                 time.sleep(2)
                 continue
-            if last != state["event"]:
+            view = state.get("kitchen", {}).get("view")
+            if last != state["event"] or view != last_view:
                 retries = 0
             elif deadline is not None and time.monotonic() >= deadline and retries < 2:
                 retries += 1
             else:
                 time.sleep(0.5)
                 continue
-            for frame in frames(state):
+            if "maps" in state:
+                try:
+                    transfer_map(port, state)
+                    if state["maps"]["status"] == "ready":
+                        print("P4 confirmed map", flush=True)
+                except (URLError, TimeoutError, ValueError) as exc:
+                    print("Map transfer failed:", exc, flush=True)
+                    port.write(f"MAP {state['event']} error Map transfer failed. Retry from panel.\n".encode())
+                last, last_view, deadline = state["event"], None, None
+                continue
+            for frame in display_frames(state, legacy_kitchen):
                 port.write((frame + "\n").encode())
                 time.sleep(0.06)
-            deadline = time.monotonic() + 2 if "research" in state else None
+            deadline = time.monotonic() + 2 if "research" in state or "kitchen" in state else None
             print("Sent", state["tab"], flush=True)
             last = state["event"]
+            last_view = view
             time.sleep(0.5)
 
 

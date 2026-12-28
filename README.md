@@ -45,6 +45,30 @@ Open the [live panel](http://127.0.0.1:8765/panel/) and [voice lab](http://127.0
 - [ActionOS Connect](ActionOS_Connect.md) explains phone pairing and provider overrides. Keep the main API on loopback and use a single worker. The panel, voice routes and approval flow share one in-memory session.
 - Restart Connect after changing environment variables or network address. Keep `backend/.env`, `backend/.connect/` and the generated `display/setup.js` private.
 
+## Aparna conversation memory
+
+The browser voice lab and paired ReSpeaker share one device history. Wake Aparna for
+each turn. Try “How could AI change Salesforce development?”, then “Find the latest
+news on that” or “Turn that into a LinkedIn post”. Say “Make it shorter” to revise
+the last saved draft. Review each revision on the display. Voice cannot publish or pay.
+
+A new session starts after 15 minutes of inactivity or when you say “Start a new
+conversation”. Say “What did we discuss last time?” to resume a topic. “Forget our
+last conversation” removes the newest saved session. “Clear your memory” removes
+all sessions. Use these English control phrases as standalone requests.
+
+SQLite keeps the latest three sessions, including transcripts, replies, facts and
+drafts, in plaintext in `backend/data/aparna_memory.db`. Everyone using the device
+shares this history. Avoid speaking secrets. Sarvam receives the latest ten exchanges,
+session summaries, selected facts and the last saved draft for context. Search
+providers receive the resolved query. Clearing local history cannot erase provider data.
+
+For UNO Q set `APARNA_MEMORY_PATH` to a file in a private, writable, persistent Linux
+directory outside the application deployment, for example
+`/home/arduino/.local/share/aparna/memory.db` if the service runs as that user.
+Keep the same path across restarts. No separate database server is required.
+Verify recall after a reboot and check the paired speaker and display before deployment.
+
 ## Planned deployment on Arduino UNO Q
 
 The plan is to move the **Python backend** from the Windows PC to the Linux side of an Arduino UNO Q. This deployment has not yet been tested on the UNO Q.
@@ -57,6 +81,18 @@ Before retiring the PC, verify these steps on the board.
 2. Configure the provider credentials and a persistent, private Fernet key in `ACTIONOS_VAULT_KEY` for the Linux credential store. Pair the phone again on the new host.
 3. Verify power and USB connectivity for both devices. Map each board to its stable Linux serial device path and grant the bridge processes access.
 4. Start one backend worker and the two bridges. Test wake detection, a complete news reply, Zomato search, and LinkedIn draft review and discard. Restart the board and confirm the services recover before enabling unattended operation.
+
+## Planned feature: offline music
+
+Replace the **History** tile with **Music**. Start with five MP3 files from the user's local library. Test playback on Windows first, then move the files and Python backend to the Arduino UNO Q. This feature is still in planning.
+
+1. **Library and player.** Keep the music files outside Git. Read the song title, artist, duration and available album artwork from each file. Test VLC or mpv for full-track playback.
+2. **Local controls.** Build a lightweight Python MCP server with `list_songs`, `play_song`, `pause_music`, `resume_music`, `next_song`, `previous_song`, `set_volume` and `stop_music`. Share playback state between voice and touch controls.
+3. **Touchscreen.** Show a scrollable song list, artwork, the current title and artist, progress, transport controls and volume on the ESP32-P4. Playback and touch controls should work without internet or a subscription.
+4. **Voice.** Support requests such as “Alexa, play music,” “Alexa, play the next song,” and “Alexa, பாட்டு போடு.” Sarvam voice recognition still requires internet access. Lower the music while Aparna responds, then restore the previous volume.
+5. **Audio output.** Test a USB audio adapter and powered speaker on the UNO Q for full-length tracks. Keep the ReSpeaker available for wake detection and voice replies, which currently have a 30-second playback limit.
+
+**First milestone:** Play one full song on Windows with the internet disconnected. Then verify all five tracks, touchscreen controls and playback progress before testing online voice commands and migrating to the UNO Q.
 
 ## Hardware setup
 

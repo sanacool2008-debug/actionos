@@ -28,6 +28,8 @@ def capture(port):
             line = line.strip()
             if line == b"SILENCE":
                 return None
+            if line.startswith((b"READY ", b"ALEXA ")):
+                raise TimeoutError("Wake acknowledgement expired")
             if line.startswith(b"PCM "):
                 size = int(line[4:])
                 if not 0 < size <= 192000 or size % 2:
@@ -77,6 +79,8 @@ def unavailable(port, enabled):
             print("Playing offline service notice", flush=True)
             playback(port, json.loads(path.read_text(encoding="utf-8"))["audio_base64"])
             return
+        except serial.SerialException:
+            raise
         except (OSError, ValueError, EOFError, wave.Error, KeyError, TypeError):
             pass
     port.write(b"STOP\n")
@@ -89,15 +93,28 @@ def main():
     parser.add_argument("--playback", action="store_true", help="Enable spoken replies")
     parser.add_argument("--seconds", type=int, default=0)
     args = parser.parse_args()
-    if not any(p.device == args.port and p.vid == 0x303A and
-               (p.serial_number or "").upper() == "28:84:85:3A:3C:A4" for p in comports()):
-        raise SystemExit("ReSpeaker S3 identity mismatch")
+    start = time.monotonic()
+    while not args.seconds or time.monotonic() - start < args.seconds:
+        try:
+            device = next((p for p in comports() if p.device == args.port), None)
+            if device is None:
+                time.sleep(1)
+                continue
+            if device.vid != 0x303A or (device.serial_number or "").upper() != "28:84:85:3A:3C:A4":
+                raise SystemExit("ReSpeaker S3 identity mismatch")
+            serve(args, start)
+        except (serial.SerialException, OSError) as error:
+            print("Reopening ReSpeaker after", type(error).__name__, flush=True)
+            time.sleep(1)
+
+
+def serve(args, start):
     port = serial.Serial(port=None, baudrate=115200, timeout=0.25, write_timeout=3)
     port.port = args.port
     port.dtr = port.rts = False
-    start = time.monotonic()
     with port:
         port.reset_input_buffer()
+        print("ReSpeaker connected", args.port, flush=True)
         while not args.seconds or time.monotonic() - start < args.seconds:
             line = port.readline(600).decode(errors="replace").strip()
             if not line:
@@ -109,18 +126,29 @@ def main():
             port.write(f"CAPTURE {line[6:]}\n".encode())
             try:
                 data = capture(port)
-                if data is None:
-                    print("Silence", flush=True)
-                    continue
-                print("Received PCM bytes", len(data), flush=True)
+            except (TimeoutError, ValueError) as error:
+                # Without a complete capture the board may already be listening
+                # for another wake. Sending PLAY here can flood its USB input.
+                print("Capture skipped:", error, flush=True)
+                port.reset_input_buffer()
+                continue
+            if data is None:
+                print("Silence", flush=True)
+                continue
+            print("Received PCM bytes", len(data), flush=True)
+            try:
                 result = send(data)
                 print("Opened", result["intent"], flush=True)
-                if args.playback and result.get("audio_base64"):
-                    playback(port, result["audio_base64"])
-                else:
-                    unavailable(port, args.playback)
             except (ValueError, OSError, wave.Error, EOFError, KeyError) as error:
                 print("Voice request failed", type(error).__name__, str(error)[:120], flush=True)
+                unavailable(port, args.playback)
+                continue
+            if args.playback and result.get("audio_base64"):
+                try:
+                    playback(port, result["audio_base64"])
+                except (ValueError, EOFError, wave.Error, TypeError):
+                    unavailable(port, args.playback)
+            else:
                 unavailable(port, args.playback)
 
 

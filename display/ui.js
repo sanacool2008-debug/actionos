@@ -193,7 +193,151 @@ function review(state){
  }
  root.append(card)
 }
+function kitchenView(data={},event){
+ const open=$('.kitchen')
+ if(event && open?.dataset.event===event && open.switchView){
+  if(!open.pending)open.switchView(data.view==='ingredients')
+  return
+ }
+ closeFood()
+ $('main').className='inner'
+ const root=$('section')
+ root.innerHTML=`<article class="kitchen">
+   <header><h2></h2><span></span></header>
+   <div class="recipe-body"></div>
+   <footer><button type="button">Home</button><form>
+   <input aria-label="Dish and servings" placeholder="Dish and servings, e.g. lemon rice for 4" maxlength="100" required>
+   <button>Get recipe</button></form></footer></article>`
+ const view=root.firstElementChild, body=view.querySelector('.recipe-body')
+ const form=view.querySelector('form'), input=form.querySelector('input')
+ view.querySelector('footer button').onclick=()=>show(0)
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const text=input.value.trim()
+  if(!text)return
+  form.querySelector('button').disabled=true
+  try{
+   const response=await fetch('/kitchen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})
+   if(!response.ok)throw Error()
+  }catch{
+   if(view.isConnected)kitchenView({text:'Could not reach Kitchen. Try again.'})
+  }
+ }
+ const recipe=data.recipe
+ view.querySelector('h2').textContent=recipe?.dish||'Kitchen'
+ if(!recipe){
+  body.classList.add('kitchen-prompt')
+  body.textContent=data.text||'What would you like to cook?'
+  if(data.status==='loading')form.hidden=true
+  return
+ }
+ view.querySelector('header span').textContent='Serves '+recipe.servings+'   ·   '+recipe.minutes+' min'
+ body.innerHTML='<div id="ingredients" hidden><h3>Ingredients</h3></div><div id="steps"><h3>Cooking steps</h3><ol></ol></div>'
+ const toggle=document.createElement('button')
+ toggle.type='button'
+ toggle.className='recipe-toggle'
+ view.querySelector('header').append(toggle)
+ view.dataset.event=event
+ const positions=[0,0]
+ view.switchView=ingredients=>{
+  const index=ingredients?0:1
+  if(body.children[index].hidden){
+   positions[1-index]=body.children[1-index].scrollTop
+   body.children[1-index].hidden=true
+   body.children[index].hidden=false
+   body.children[index].scrollTop=positions[index]
+  }
+  toggle.textContent=ingredients?'Back to steps':'Ingredients'
+  toggle.setAttribute('aria-controls',ingredients?'steps':'ingredients')
+ }
+ view.switchView(data.view==='ingredients')
+ toggle.onclick=async()=>{
+  const ingredients=body.firstElementChild.hidden
+  view.switchView(ingredients)
+  view.pending=true
+  toggle.disabled=true
+  try{
+   const response=await fetch('/kitchen/view',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({event,view:ingredients?'ingredients':'steps'})})
+   if(!response.ok)throw Error()
+  }catch{
+   toggle.title='Could not sync with the display'
+  }finally{
+   view.pending=false
+   toggle.disabled=false
+  }
+ }
+ for(const item of recipe.ingredients){
+  const label=document.createElement('label'), check=document.createElement('input')
+  check.type='checkbox'
+  label.append(check,document.createTextNode(item))
+  body.firstElementChild.append(label)
+ }
+ for(const step of recipe.steps){
+  const row=document.createElement('li')
+  row.textContent=step
+  body.querySelector('ol').append(row)
+ }
+}
+function mapView(data={}) {
+ closeFood()
+ $('main').className='inner'
+ const root=$('section')
+ root.innerHTML=`<article class="route">
+ <form><button type="button" class="back">Home</button>
+ <input aria-label="Destination" placeholder="Destination or leave blank for start map" maxlength="100">
+ <button type="button" class="mic">Mic</button><button class="go">Go</button></form>
+ <output></output></article>`
+ const form=root.querySelector('form'), input=form.querySelector('input')
+ const mic=form.querySelector('.mic'), output=root.querySelector('output')
+ input.value=data.place||''
+ output.textContent=data.message||(data.status==='loading'?'Loading map...':'Say a destination, check the name and tap Go.')
+ form.querySelector('.back').onclick=()=>show(0)
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  output.textContent='Loading map...'
+  try{
+   const res=await fetch('/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({place:input.value})})
+   if(!res.ok)throw Error()
+  }catch{output.textContent='Could not reach Maps. Try again.'}
+ }
+ mic.onclick=async()=>{
+  let stream
+  mic.disabled=true
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,sampleRate:16000}})
+   const recorder=new MediaRecorder(stream,{mimeType:'audio/webm'}), chunks=[]
+   recorder.ondataavailable=e=>chunks.push(e.data)
+   output.textContent='Listening for five seconds...'
+   await new Promise((resolve,reject)=>{
+    recorder.onstop=resolve
+    recorder.onerror=reject
+    recorder.start()
+    setTimeout(()=>{if(recorder.state==='recording')recorder.stop()},5000)
+   })
+   stream.getTracks().forEach(t=>t.stop())
+   if(!form.isConnected)return
+   output.textContent='Transcribing...'
+   const res=await fetch('/voice?destination=true',{method:'POST',body:new Blob(chunks,{type:'audio/webm'})})
+   const result=await res.json()
+   if(!res.ok){output.textContent=result.detail||'Speech recognition failed.';return}
+   input.value=result.transcript.slice(0,100)
+   output.textContent='Check the destination and tap Go.'
+  }catch{output.textContent='Check microphone access and network, or type the destination.'}
+  finally{stream?.getTracks().forEach(t=>t.stop());mic.disabled=false}
+ }
+ if(data.status==='ready'){
+  const img=new Image()
+  img.alt=data.message
+  img.onerror=()=>output.textContent='Map unavailable. Tap Go to retry.'
+  img.src='/maps/'+data.event+'.jpg'
+  output.replaceChildren(img)
+  input.title=data.message
+ }
+}
 function show(id){
+ if(id===93 && location.pathname==='/panel/')return mapView()
+ if(id===1 && location.pathname==='/panel/')return kitchenView()
  if(location.pathname==='/panel/' && (id===91||id===92) && arguments.length===1)
   return review({page:id,tab:id===91?'news':'linkedin',research:{text:id===91?'Say Give me the latest news about space.':'Say Create a LinkedIn post about space exploration.',sources:[]}})
  closeFood()
@@ -223,18 +367,21 @@ onresize=()=>document.documentElement.style.setProperty('--zoom',Math.min(innerW
 onresize();show(location.hash==='#food'?4:0)
 
 if(location.pathname==='/panel/'){
- let seen
+ let seen,seenView
  async function sync(){
   try{
    const res=await fetch('/screen',{cache:'no-store'})
    if(res.ok){
     const state=await res.json()
-    if(state.event!==seen && (seen!==undefined||state.page!==0)){
-     if(state.research)review(state)
+    if((state.event!==seen || state.kitchen?.view!==seenView) && (seen!==undefined||state.page!==0)){
+     if(state.maps)mapView({...state.maps,event:state.event})
+     else if(state.kitchen)kitchenView(state.kitchen,state.event)
+     else if(state.research)review(state)
      else if(state.food && state.food.status!=="demo") openFood(state.food)
      else show(state.page)
     }
     seen=state.event
+    seenView=state.kitchen?.view
    }
   }catch{}
   setTimeout(sync,650)

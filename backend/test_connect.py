@@ -17,7 +17,8 @@ class ConnectTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.enterContext(patch.object(vault, "ROOT", Path(folder.name)))
-        self.enterContext(patch.dict(os.environ, ACTIONOS_DEVICE_TOKEN="mock-device"))
+        self.enterContext(patch.dict(os.environ, ACTIONOS_DEVICE_TOKEN="mock-device",
+                                     APARNA_MEMORY_PATH=str(Path(folder.name) / "memory.db")))
         self.enterContext(patch.dict(panel.current))
         self.client = TestClient(create_app("https://testserver", "12345678"),
                                  base_url="https://testserver", headers={"Origin": "https://testserver"})
@@ -59,14 +60,15 @@ class ConnectTests(unittest.TestCase):
         self.assertEqual(self.client.post("/voice/audio",json=payload).status_code,401)
         sarvam.side_effect = [{"transcript":"what happened today","language_code":"en-IN"},
             {"choices":[{"message":{"content":'{"tab":"news","reply":"Let us catch up on the news.","language":"en-IN"}'}}]},
-            {"choices":[{"message":{"content":'Detailed news report.\nSUMMARY: Short briefing. More details.'}}]},
+            {"choices":[{"message":{"content":'[1] Detailed news report.\nSUMMARY: Short briefing. More details.'}}]},
             {"audios":[encoded]}]
         r = self.client.post("/voice/audio", json=payload,headers={"Authorization":"Bearer mock-device"})
         self.assertEqual(r.status_code,200)
         self.assertEqual(r.json()["audio_base64"],encoded)
         self.assertEqual(panel.current["page"],91)
         self.assertEqual(r.json()["spoken_response"], "Short briefing. More details.")
-        self.assertEqual(panel.current["research"]["text"], "Detailed news report.")
+        self.assertEqual(panel.current["research"]["text"], "1. Detailed news report.")
+        self.assertEqual(sarvam.await_args.kwargs['json']['text'], "Short briefing. More details.")
         self.assertEqual(sarvam.await_args.kwargs['json']['model'], 'bulbul:v4-flash')
         self.assertEqual(sarvam.await_args.kwargs['json']['speaker'], 'aparna_en_companion')
         self.assertEqual(sarvam.await_args.kwargs['json']['pace'], 1)
@@ -87,20 +89,29 @@ class ConnectTests(unittest.TestCase):
                     reply="Biryani today? Check the screen for options.")
         def request(content):
             sarvam.reset_mock()
+            translation = [{"translated_text":"2 ஆப்ஷன். Kitchenல 130.50 ரூபாய்."}] if (
+                plan["language"] == "ta-IN" and lookup.return_value["food"]["status"] == "ready") else []
             sarvam.side_effect = [{"transcript": text, "language_code": "en-IN"},
-                                  {"choices": [{"message": {"content": content}}]}, {"audios": [encoded]}]
+                                  {"choices": [{"message": {"content": content}}]}, *translation, {"audios": [encoded]}]
             return self.client.post("/voice/audio", json={"audio_base64": encoded},
                                     headers={"Authorization": "Bearer mock-device"})
 
         for language, reply in [("en-IN", plan["reply"]), ("ta-IN", "பிரியாணியா? ஸ்கிரீன்ல பாருங்க!")]:
             lookup.reset_mock()
+            lookup.return_value = {"food": {"status": "ready", "items": [
+                {"store": "Cafe", "dish": "Biryani", "paise": 19000},
+                {"store": "Kitchen", "dish": "Mutton Biryani", "paise": 13050}]}}
             plan.update(language=language, reply=reply)
             response = request(json.dumps(plan))
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["spoken_response"], reply)
-            self.assertEqual(sarvam.await_count, 3)
+            spoken = response.json()["spoken_response"]
+            self.assertNotEqual(spoken, reply)
+            self.assertIn("Kitchen", spoken)
+            self.assertIn("130.50", spoken)
+            self.assertIn("2", spoken)
+            self.assertEqual(sarvam.await_count, 4 if language == "ta-IN" else 3)
             tts = sarvam.await_args.kwargs["json"]
-            self.assertEqual((tts["text"], tts["target_language_code"]), (reply, language))
+            self.assertEqual((tts["text"], tts["target_language_code"]), (spoken, language))
             lookup.assert_awaited_once_with(panel.current["event"], "Mutton Biryani", vegetarian=False)
 
         lookup.reset_mock()

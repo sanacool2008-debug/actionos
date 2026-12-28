@@ -2,3 +2,35 @@ header small{display:grid;grid-auto-flow:column;place-items:center;width:164px;h
 .inner header small{visibility:hidden}
 .dock{gap:8px}.tile{width:148px;height:108px;flex-direction:column;padding:16px 0;gap:6px}
 .tile strong{font-size:18px}.tile div div,.tile b{display:none}
+
+section>.kitchen{inset:100px 48px 40px;display:grid;grid-template-rows:48px 320px 60px;gap:16px;white-space:normal}
+.kitchen header,.kitchen footer,.kitchen form{position:static;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.kitchen h2{font-size:30px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kitchen header span{font-size:18px;letter-spacing:0;white-space:pre;color:#ffca7c}
+.recipe-body{display:grid;grid-template-columns:1fr;gap:16px;height:320px;font-size:19px;line-height:1.4}
+.recipe-body>div,.kitchen-prompt{background:#392636;border-radius:18px;padding:0 22px 20px;overflow:auto;scrollbar-color:#ffca7c transparent;overflow-wrap:anywhere}
+.recipe-body h3{position:sticky;top:0;background:#392636;color:#ffca7c;margin:0;padding:16px 0 10px;font-size:21px}
+.recipe-body label{display:flex;gap:12px;padding:7px 0;cursor:pointer}
+.recipe-body input{flex:none;width:20px;height:20px;margin:4px 0;accent-color:#ffca7c}
+.recipe-body label:has(:checked){text-decoration:line-through;color:#b9aaa6}
+.recipe-body ol{margin:0;padding-left:30px}
+.recipe-body li{padding:7px 0 8px 6px}
+.recipe-body li::marker{font-weight:700;color:#ffca7c}
+.kitchen-prompt{display:grid;grid-template-columns:1fr;place-items:center;font-size:28px}
+.kitchen button,.kitchen form input{height:60px;border-radius:16px;padding:0 26px;background:#392636;color:#fff1d9;font-size:18px}
+.kitchen form input{width:490px;border:1px solid #af8870}
+.kitchen form input::placeholder{color:#e2cbbb}
+.kitchen form button{background:#ffca7c;color:#2a1823;font-weight:600}
+.kitchen form[hidden]{display:none}
+
+.kitchen .recipe-toggle{flex:none;height:48px;background:#ffca7c;color:#2a1823;font-weight:600}
+.kitchen header span{margin-left:auto}
+.kitchen #ingredients:not([hidden]){display:grid;grid-template-columns:1fr 1fr;column-gap:28px;align-content:start}
+.kitchen #ingredients h3{grid-column:1/-1}
+.route{inset:0;background:#190f20;flex-direction:column}
+.route form{display:flex;gap:14px;width:100%;padding:12px 24px;height:80px}
+.route button,.route input{font:600 20px 'Segoe UI';border-radius:14px;border:none;padding:0 26px;background:#45283a;color:#ffdfa4}
+.route input{flex:1;color:#fff4da;background:#342234}
+.route .go{background:#ffca7c;color:#251521}
+.route output{height:520px;display:grid;place-items:center;font-size:24px}
+.route img{width:1024px;height:520px}

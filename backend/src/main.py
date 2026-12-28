@@ -1,4 +1,5 @@
 from .panel import router as panel_router, select
+from . import maps  # Register map endpoints on the panel router.
 from .food_panel import finish
 from .vault import credential
 import asyncio

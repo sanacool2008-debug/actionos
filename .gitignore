@@ -2,6 +2,7 @@
 .env
 __pycache__/
 *.sqlite3
+/backend/data/
 *.log
 voice_e2e_answer.wav
 .sf/

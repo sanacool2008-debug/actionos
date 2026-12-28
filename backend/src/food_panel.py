@@ -64,15 +64,17 @@ def choices(data, query=""):
     return result
 
 
-def finish(ticket, screen=None, error=None):
+def finish(ticket, screen=None, error=None, max_price=None):
     if panel.current["event"] != ticket:
         return None
     items = choices(screen.get("results"), screen.get("query") or "") if screen else []
+    if max_price:
+        items = [item for item in items if item["paise"] <= max_price * 100]
     return panel.select("zomato", food={"query": (screen or {}).get("query", ""),
                         "items": items, "status": error or ("ready" if items else "empty")})
 
 
-async def lookup(ticket, text, interpreted=False, vegetarian=False):
+async def lookup(ticket, text, interpreted=False, vegetarian=False, max_price=None):
     if not credential("ZOMATO_ACCESS_TOKEN"):
         return finish(ticket, error="token")
     try:
@@ -80,6 +82,6 @@ async def lookup(ticket, text, interpreted=False, vegetarian=False):
         if not interpreted:
             state["intent"] = providers.Intent(query=text, vegetarian=vegetarian)
         result = await asyncio.wait_for(workflow.ainvoke(state), 35)
-        return finish(ticket, result["screen"])
+        return finish(ticket, result["screen"], max_price=max_price)
     except Exception:
         return finish(ticket, error="unavailable")

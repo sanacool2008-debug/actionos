@@ -1,4 +1,5 @@
 #include "lvgl.h"
+#include "esp_heap_caps.h"
 #include <string.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -55,10 +56,15 @@ static void draw_qr(int index) {
 }
 
 static void render(int id);
+static void map_screen(void);
+static char map_event[17], map_status[12], map_label[100];
 static void live_screen(int id);
 static bool has_live_menu;
 static void brief_screen(int page);
 static char review_event[17];
+static bool show_ingredients;
+static int recipe_scroll[2];
+static lv_obj_t *recipe_body;
 static bool publishing;
 static bool publish_result;
 static lv_timer_t *publish_timer;
@@ -73,6 +79,17 @@ static void publish_timeout(lv_timer_t *timer) {
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id == 204) {
+        printf("MAP_GO %s\n",map_event);
+        fflush(stdout);
+        return;
+    }
+    if (id == 203 && recipe_body) {
+        recipe_scroll[show_ingredients] = lv_obj_get_scroll_y(recipe_body);
+        show_ingredients = !show_ingredients;
+        render(1);
+        return;
+    }
     if (id == 201 || id == 202) {
         if (!review_event[0]) return;
         printf("DECIDE %s %s\n",review_event,id==201?"approve":"discard");
@@ -90,6 +107,7 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    recipe_body=NULL;
     if (publish_timer) {
         lv_timer_delete(publish_timer);
         publish_timer=NULL;
@@ -105,7 +123,11 @@ static void render(int id) {
         lv_obj_add_flag(old, LV_OBJ_FLAG_HIDDEN);
         lv_obj_delete_async(old);
     }
-    if (id == 91 || id == 92) {
+    if (id == 93) {
+        map_screen();
+        return;
+    }
+    if (id == 1 || id == 91 || id == 92) {
         brief_screen(id);
         return;
     }
@@ -244,7 +266,7 @@ static void brief_screen(int page) {
         return;
     }
     bool draft = page==92 && brief_page==92 && review_event[0];
-    caption(background,48,106,924,32,page==91?"Live news":
+    caption(background,48,106,924,32,page==1?"Kitchen":page==91?"Live news":
             draft?"Review LinkedIn post / Public":"LinkedIn",false);
     lv_obj_t *body=block(background,48,172,928,302,-1);
     if (page==92 && brief_page==92 && publish_result) {
@@ -262,9 +284,28 @@ static void brief_screen(int page) {
     lv_obj_set_style_bg_color(body,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(body,LV_OPA_COVER,LV_PART_SCROLLBAR);
     lv_obj_set_style_width(body,5,LV_PART_SCROLLBAR);
-    int content_height=caption(body,20,16,878,20,brief_page==page?brief:
-            page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.",false);
+    const char *content = brief_page==page?brief:
+            page==1?"Ask Aparna how to cook your favourite dish.":page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.";
+    static char recipe_view[1501];
+    if (page==1 && brief_page==1) {
+        const char *ingredients=strstr(brief,"\n\nINGREDIENTS\n");
+        const char *method=ingredients?strstr(ingredients,"\n\nMETHOD\n"):NULL;
+        if (method) {
+            if (show_ingredients)
+                snprintf(recipe_view,sizeof(recipe_view),"%.*s",(int)(method-brief),brief);
+            else
+                snprintf(recipe_view,sizeof(recipe_view),"%.*s%s",(int)(ingredients-brief),brief,method);
+            content=recipe_view;
+            recipe_body=body;
+            live_button(696,280,show_ingredients?"Back to steps":"Ingredients",203);
+        }
+    }
+    int content_height=caption(body,20,16,878,20,content,false);
     lv_obj_set_style_pad_bottom(body,16,0);
+    if (recipe_body) {
+        lv_obj_update_layout(body);
+        lv_obj_scroll_to_y(body,recipe_scroll[show_ingredients],LV_ANIM_OFF);
+    }
     if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
         live_button(48,160,"Discard",202);
@@ -284,6 +325,7 @@ static void live_screen(int id) {
         home_button();
         if (!count) {
             const char *msg = !strcmp(status,"loading") ? "Finding nearby dishes..." :
+                !strcmp(status,"start") ? "Which dish would you like to find?" :
                 !strcmp(status,"token") ? "Add your Zomato token in Connect." :
                 !strcmp(status,"empty") ? "No priced dishes found. Try another dish." :
                 "Search unavailable. Please try again.";
@@ -349,11 +391,92 @@ static void live_screen(int id) {
 }
 
 // Stage complete batches so dropped USB lines cannot mix dishes and prices.
+#define MAP_BYTES (512 * 260 * 2)
+static uint8_t *map_pixels;
+static size_t map_used;
+static lv_image_dsc_t map_image;
+
+static void map_screen(void) {
+    bool confirm = !strcmp(map_status,"confirm");
+    bool ready = !strcmp(map_status,"ready");
+    const char *label = map_label;
+    if (!strcmp(map_status,"loading")) label = "Loading map...";
+    else if (!label[0]) label = confirm ? "Show starting point" : "Say: Navigate to Madurai Junction";
+    if (ready) {
+        lv_obj_t *img = lv_image_create(background);
+        lv_image_set_src(img,&map_image);
+        lv_image_set_pivot(img,0,0);
+        lv_image_set_scale(img,512);
+        lv_obj_set_pos(img,0,0);
+    } else {
+        caption(background,68,248,900,32,"Maps",true);
+        caption(background,68,308,900,20,"Use the voice assistant or enter a destination on the web panel.",false);
+    }
+    // The doubled 512 x 260 map ends at y=520. Keep controls below it.
+    lv_obj_t *bar=block(background,0,520,1024,80,-1);
+    lv_obj_set_style_radius(bar,0,0);
+    lv_obj_set_style_bg_color(bar,lv_color_hex(0x190f20),0);
+    centered_label(block(background,16,532,144,56,0),18,"Home");
+    lv_obj_t *summary=lv_label_create(bar);
+    lv_obj_set_width(summary,confirm ? 660 : 820);
+    lv_label_set_long_mode(summary,LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(summary,font(20),0);
+    lv_obj_set_style_text_color(summary,lv_color_hex(0xffca7c),0);
+    lv_label_set_text(summary,label);
+    lv_obj_align(summary,LV_ALIGN_LEFT_MID,184,0);
+    if (confirm) centered_label(block(background,864,532,144,56,204),20,"Go");
+}
+
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c-'0';
+    return c >= 'a' && c <= 'f' ? c-'a'+10 : -1;
+}
+
 void menu_frame(char *line) {
+    if (!strncmp(line,"MAP ",4)) {
+        char event[17], status_text[12], label[100] = "";
+        if (sscanf(line+4,"%16[0-9a-f] %11s %99[^\n]",event,status_text,label)<2 ||
+            strlen(event)!=16 || (strcmp(status_text,"confirm") && strcmp(status_text,"loading")
+            && strcmp(status_text,"error"))) return;
+        strcpy(map_event,event);
+        strcpy(map_status,status_text);
+        strcpy(map_label,label);
+        map_used=0;
+        if (!map_pixels) map_pixels=heap_caps_malloc(MAP_BYTES,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        render(93);
+        return;
+    }
+    if (!strncmp(line,"PX ",3)) {
+        if (!map_pixels || strcmp(map_status,"loading") || strlen(line+3)!=104 ||
+            map_used+52>MAP_BYTES) return;
+        for (int i=3;i<107;i+=2) {
+            int a=hex_digit(line[i]), b=hex_digit(line[i+1]);
+            if (a<0 || b<0) return;
+            map_pixels[map_used++]=(a<<4)|b;
+        }
+        return;
+    }
+    if (!strcmp(line,"MAP_ACK")) {
+        printf("PIXELS %u\n",(unsigned)map_used);
+        fflush(stdout);
+        return;
+    }
+    if (!strncmp(line,"MAP_END ",8)) {
+        unsigned long crc;
+        if (map_used==MAP_BYTES && sscanf(line+8,"%lx",&crc)==1 &&
+            esp_rom_crc32_le(0,map_pixels,map_used)==crc) {
+            map_image=rgb565(map_pixels,512,260);
+            strcpy(map_status,"ready");
+            render(93);
+            printf("DISPLAYED %s\n",map_event);
+            fflush(stdout);
+        }
+        return;
+    }
     if (!strncmp(line,"BRIEF ",6)) {
         staged_size=0;
         if (sscanf(line+6,"%d %d %16[0-9a-f] %lu",&staged_page,&staged_draft,
-                   staged_event,&staged_crc)!=4 || (staged_page!=91 && staged_page!=92))
+                   staged_event,&staged_crc)!=4 || (staged_page!=1 && staged_page!=91 && staged_page!=92))
             staged_page=0;
         return;
     }
@@ -375,6 +498,10 @@ void menu_frame(char *line) {
             publishing=staged_draft==2 && staged_page==92;
             publish_result=staged_draft==3 && staged_page==92;
             strcpy(review_event,staged_draft==1 && staged_page==92?staged_event:"");
+            if (staged_page==1) {
+                show_ingredients=staged_draft==4;
+                recipe_scroll[0]=recipe_scroll[1]=0;
+            }
             brief_page=staged_page;
             render(brief_page);
             printf("DISPLAYED %s\n",staged_event);

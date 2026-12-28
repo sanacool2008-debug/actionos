@@ -1,6 +1,6 @@
 # ActionOS display for Madurai
 
-Run ActionOS Connect once to generate setup.js. Open index.html locally or use index.html#food. The interactive preview and LVGL renderer share ui.js layouts. The home artwork, including the six shortcuts and Connect shortcut, is pre-rendered. LVGL provides touch targets, dynamic text, menu rows and QR graphics. The display tracks the latest food outcome in RAM. Maps, Kitchen and the shopping list use static examples. Open the served /panel/ page for automatic screen changes. The standalone HTML preview has no voice connection. Connect opens phone setup. See ../ActionOS_Connect.md for the ReSpeaker protocol and connector plan. No real order or payment is enabled.
+Run ActionOS Connect once to generate setup.js. Open index.html locally or use index.html#food. The interactive preview and LVGL renderer share ui.js layouts. The home artwork, including the six shortcuts and Connect shortcut, is pre-rendered. LVGL provides touch targets, dynamic text, menu rows and QR graphics. The display tracks the latest food outcome in RAM. Maps and the shopping list use static examples. Kitchen shows a sample only in the standalone HTML preview. Open the served /panel/ page for automatic screen changes. The standalone HTML preview has no voice connection. Connect opens phone setup. See ../ActionOS_Connect.md for the ReSpeaker protocol and connector plan. No real order or payment is enabled.
 
 ## Build for ESP32-P4
 
@@ -19,3 +19,32 @@ Scene source: [Holiday World Madurai](https://holiday-world-madurai.sabari-nagar
 Set SARVAM_API_KEY, TAVILY_API_KEY, FIRECRAWL_API_KEY, LINKEDIN_AUTHOR_URN and LINKEDIN_ACCESS_TOKEN in backend/.env and restart the single-worker backend. Use /voice with /panel/ open or speak to the paired ReSpeaker. Try "Give me the latest news about robotics" or "Create a LinkedIn post about robotics in agriculture". News uses Tavily for the past day. LinkedIn uses Firecrawl web search. Sarvam generates the response. Browser source links are separate from the post.
 
 Only Approve & publish sends the displayed draft publicly. Discard removes it. The P4 omits unsupported characters including emojis. The browser shows the complete draft. Rebuild and flash the display and restart panel_bridge.py for hardware review. After an uncertain response check LinkedIn before starting another draft.
+
+
+## Kitchen
+
+Open Kitchen on the served panel and enter a dish with servings, or ask Aparna
+how to make it. Steps appear first. Select Ingredients for the checklist and Back to steps to resume.
+Checks are local to the open recipe. Sarvam generates recipes, so verify quantities
+and dietary requirements before cooking. Screen text is English. Voice supports
+English and Tamil.
+
+The P4 uses page 1 for scrollable recipes. Until the updated firmware is installed,
+start panel_bridge.py with --legacy-kitchen to display voice recipes in the existing
+read-only Live news view. On older firmware use the browser buttons to switch the P4 view. The old Kitchen touch tile retains its static example.
+After updating firmware restart the bridge without that option.
+## Google Maps
+
+Enable Maps Static API, Places API (New) and Routes API in one billing-enabled
+Google Cloud project. Restrict a server key to those APIs. In backend/.env set
+GOOGLE_MAPS_API_KEY, MAP_START_LAT and MAP_START_LNG (decimal degrees).
+Reuse SARVAM_API_KEY for voice. Install backend/requirements.txt and restart
+the backend and panel bridge. Build and flash the updated display firmware
+for USB map support.
+
+Open /panel/ and choose Maps. Tap Go with an empty field to verify the origin.
+Then enter a destination or use Mic in a WebM-capable browser on localhost
+or HTTPS. Check the name and tap Go. The existing voice assistant also accepts
+"Navigate to Madurai Junction" and the P4 can confirm with Go.
+The server sends the query and fixed origin to Google and displays the first
+match as a static driving route. There is no GPS tracking.
