@@ -59,6 +59,9 @@ static void live_screen(int id);
 static bool has_live_menu;
 static void brief_screen(int page);
 static char review_event[17];
+static bool show_ingredients;
+static int recipe_scroll[2];
+static lv_obj_t *recipe_body;
 static bool publishing;
 static bool publish_result;
 static lv_timer_t *publish_timer;
@@ -73,6 +76,12 @@ static void publish_timeout(lv_timer_t *timer) {
 
 static void navigate(lv_event_t *event) {
     int id = (int)(intptr_t)lv_event_get_user_data(event);
+    if (id == 203 && recipe_body) {
+        recipe_scroll[show_ingredients] = lv_obj_get_scroll_y(recipe_body);
+        show_ingredients = !show_ingredients;
+        render(1);
+        return;
+    }
     if (id == 201 || id == 202) {
         if (!review_event[0]) return;
         printf("DECIDE %s %s\n",review_event,id==201?"approve":"discard");
@@ -90,6 +99,7 @@ static void navigate(lv_event_t *event) {
 }
 
 static void render(int id) {
+    recipe_body=NULL;
     if (publish_timer) {
         lv_timer_delete(publish_timer);
         publish_timer=NULL;
@@ -105,7 +115,7 @@ static void render(int id) {
         lv_obj_add_flag(old, LV_OBJ_FLAG_HIDDEN);
         lv_obj_delete_async(old);
     }
-    if (id == 91 || id == 92) {
+    if (id == 1 || id == 91 || id == 92) {
         brief_screen(id);
         return;
     }
@@ -244,7 +254,7 @@ static void brief_screen(int page) {
         return;
     }
     bool draft = page==92 && brief_page==92 && review_event[0];
-    caption(background,48,106,924,32,page==91?"Live news":
+    caption(background,48,106,924,32,page==1?"Kitchen":page==91?"Live news":
             draft?"Review LinkedIn post / Public":"LinkedIn",false);
     lv_obj_t *body=block(background,48,172,928,302,-1);
     if (page==92 && brief_page==92 && publish_result) {
@@ -262,9 +272,28 @@ static void brief_screen(int page) {
     lv_obj_set_style_bg_color(body,lv_color_hex(0xffca7c),LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(body,LV_OPA_COVER,LV_PART_SCROLLBAR);
     lv_obj_set_style_width(body,5,LV_PART_SCROLLBAR);
-    int content_height=caption(body,20,16,878,20,brief_page==page?brief:
-            page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.",false);
+    const char *content = brief_page==page?brief:
+            page==1?"Ask Aparna how to cook your favourite dish.":page==91?"Ask for news about a topic.":"Say create a LinkedIn post about your topic.";
+    static char recipe_view[1501];
+    if (page==1 && brief_page==1) {
+        const char *ingredients=strstr(brief,"\n\nINGREDIENTS\n");
+        const char *method=ingredients?strstr(ingredients,"\n\nMETHOD\n"):NULL;
+        if (method) {
+            if (show_ingredients)
+                snprintf(recipe_view,sizeof(recipe_view),"%.*s",(int)(method-brief),brief);
+            else
+                snprintf(recipe_view,sizeof(recipe_view),"%.*s%s",(int)(ingredients-brief),brief,method);
+            content=recipe_view;
+            recipe_body=body;
+            live_button(696,280,show_ingredients?"Back to steps":"Ingredients",203);
+        }
+    }
+    int content_height=caption(body,20,16,878,20,content,false);
     lv_obj_set_style_pad_bottom(body,16,0);
+    if (recipe_body) {
+        lv_obj_update_layout(body);
+        lv_obj_scroll_to_y(body,recipe_scroll[show_ingredients],LV_ANIM_OFF);
+    }
     if (content_height < 270) lv_obj_set_scrollbar_mode(body,LV_SCROLLBAR_MODE_OFF);
     if (draft) {
         live_button(48,160,"Discard",202);
@@ -284,6 +313,7 @@ static void live_screen(int id) {
         home_button();
         if (!count) {
             const char *msg = !strcmp(status,"loading") ? "Finding nearby dishes..." :
+                !strcmp(status,"start") ? "Which dish would you like to find?" :
                 !strcmp(status,"token") ? "Add your Zomato token in Connect." :
                 !strcmp(status,"empty") ? "No priced dishes found. Try another dish." :
                 "Search unavailable. Please try again.";
@@ -353,7 +383,7 @@ void menu_frame(char *line) {
     if (!strncmp(line,"BRIEF ",6)) {
         staged_size=0;
         if (sscanf(line+6,"%d %d %16[0-9a-f] %lu",&staged_page,&staged_draft,
-                   staged_event,&staged_crc)!=4 || (staged_page!=91 && staged_page!=92))
+                   staged_event,&staged_crc)!=4 || (staged_page!=1 && staged_page!=91 && staged_page!=92))
             staged_page=0;
         return;
     }
@@ -375,6 +405,10 @@ void menu_frame(char *line) {
             publishing=staged_draft==2 && staged_page==92;
             publish_result=staged_draft==3 && staged_page==92;
             strcpy(review_event,staged_draft==1 && staged_page==92?staged_event:"");
+            if (staged_page==1) {
+                show_ingredients=staged_draft==4;
+                recipe_scroll[0]=recipe_scroll[1]=0;
+            }
             brief_page=staged_page;
             render(brief_page);
             printf("DISPLAYED %s\n",staged_event);
