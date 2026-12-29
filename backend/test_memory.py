@@ -18,6 +18,31 @@ LANGUAGE = {"choices": [{"message": {"content": '{"language":"en-IN"}'}}]}
 
 
 class MemoryTests(unittest.TestCase):
+    def test_current_request_selects_briefing_or_fresh_search(self):
+        from backend.src import research
+        state = research.update("news", "ready", "Local weather")
+        articles = [dict(title="Forecast", url="https://example.org/weather", excerpt="Rain")]
+        with patch.object(research, "_briefing", (state["event"], "Local weather", articles)), \
+             patch.object(research, "run", return_value=(None, "Review")) as run:
+            for text in ("Use the news to create post", "Create a LinkedIn post from the news",
+                         "Turn this into a LinkedIn post", "Indha news ah vachu oru post create pannu"):
+                with self.subTest(text=text):
+                    run.reset_mock()
+                    history = self.turn(text, "linkedin", source="briefing", query="unrelated")
+                    self.assertEqual(history, {})
+                    run.assert_awaited_once_with("linkedin", "Local weather", False, articles=articles)
+            for text, topic in [("Use renewable energy to create a post", "renewable energy"),
+                                ("Write a post about this year's AI trends", "this year's AI trends"),
+                                ("Write a post about news on solar power", "solar power")]:
+                with self.subTest(text=text):
+                    run.reset_mock()
+                    self.turn(text, "linkedin", source="topic", query=topic)
+                    run.assert_awaited_once_with("linkedin", topic, False)
+            run.reset_mock()
+            self.turn("Create a LinkedIn post", "linkedin", source="topic", query="Create a LinkedIn post")
+            self.turn("Make me a social post", "linkedin", source="topic", query="unrelated")
+            run.assert_not_awaited()
+
     def test_news_followup_uses_selected_articles_instead_of_saved_post(self):
         import asyncio
         from backend.src import research

@@ -99,12 +99,60 @@ async def decide(prompt, payload, fallback, limit=640):
     return fields
 
 
+POST_SOURCE_POLICY = """
+Classify the current request without inventing a topic. Return JSON with language,
+source and query. source must be one of:
+  briefing: draft from the news already displayed, including "use the news to
+  create a post", "make a post from these headlines", "turn this into a post",
+  "indha news ah vachu oru post create pannu". Leave query empty.
+  topic: draft about a subject the user names. Copy ONLY that subject from the
+  current request into query. "Use robotics to create a post" -> "robotics".
+  "Write about news on solar power" -> "solar power". A new subject wins even
+  with news open. Never guess a subject from previous conversations.
+  unclear: wants a new post but gives neither a topic nor a reference. Leave query empty.
+  other: not a new draft, e.g. editing a draft or asking a question.
+"""
+
+
+async def post_source(text, fallback, version, active, event, topic, reference):
+    payload = json.dumps(dict(current_request=text, history={}), ensure_ascii=False)
+    result = await decide(LANGUAGE_POLICY + POST_SOURCE_POLICY, payload, fallback, 160)
+    language = result["language"]
+    source = result.get("source")
+    query = str(result.get("query") or "").strip(" .!?,")
+    # Do not allow an unrelated model-generated search to replace the user's words.
+    literal = (query and query.casefold() in text.casefold() and query != "@briefing"
+               and query.casefold() != text.strip(" .!?,").casefold())
+    if topic:
+        query = query if source == "topic" and literal and query.casefold() in topic.casefold() else topic
+        source = "topic"
+    elif news_post_request(text) or (reference == "recent" and re.search(r"\b(?:this|that|it|the same)\b", text, re.I)):
+        source = "briefing"
+    elif re.fullmatch(r"(?:create|write|draft|make|generate|prepare) (?:me )?(?:a |an |one )?"
+                      r"(?:new )?(?:linked\s*in )?post(?: for linked\s*in)?", text.strip(" .!?"), re.I):
+        source = "unclear"
+    elif source == "other":
+        return None
+    elif source == "topic" and not literal:
+        source = "unclear"
+    if source not in ("briefing", "topic"):
+        reply = ("திரையில் உள்ள செய்தியைப் பயன்படுத்தவா, அல்லது வேறு தலைப்பைப் பற்றி எழுதவா?"
+                 if language == "ta-IN" else "Should I use the news on screen, or write about another topic?")
+        return VoicePlan(tab="chat", language=language, reply=reply)
+    plan = VoicePlan(tab="linkedin", language=language, query=query[:100] if source == "topic" else "",
+                     reply="I'll prepare a draft.")
+    plan._from_news, plan._event = source == "briefing", event
+    plan._version, plan._active = version, active
+    return plan
+
+
 def news_post_request(text):
     """Recognize a request to draft from the briefing, even with an older saved post."""
     if not re.search(r"\b(?:post|linked\s*in)\b|லிங்க்டின்|போஸ்ட்", text, re.I):
         return False
     return bool(re.search(
         r"\b(?:this|that|these|those|the previous|the above)\s+(?:news|headlines?|briefing|stories|story|updates?)\b"
+        r"|\b(?:use|using|from|based on|about|on) (?:the )?(?:news|headlines?|briefing)\b(?=\s+(?:to|and|for)\b|[.!?, ]*$)"
         r"|\b(?:news|headlines?) (?:you|we) just\b|(?:இந்த|அந்த)\s*(?:செய்தி|நியூஸ்)", text, re.I))
 
 
@@ -117,6 +165,8 @@ def named_post_topic(text):
     if not match:
         return ""
     topic = re.sub(r"[, ]+please$", "", match[1].strip(" .!?"), flags=re.I)
+    if re.fullmatch(r"(?:the )?(?:(?:displayed|current|above|previous) )?(?:news|headlines?|briefing)", topic, re.I):
+        return ""
     if re.match(r"^(?:this|that|these|those|it|what we|the same|the above|"
                 r"(?:the |my |our )?(?:last|previous|recent|provided|given|current|displayed) "
                 r"(?:news|briefing|topic|location|place|recipe|conversation|search|searched|visited|map)|"
@@ -195,6 +245,12 @@ async def plan_reply(text, language):
     has_news = panel.current["tab"] == "news" and briefing.get("status") == "ready"
     topic = named_post_topic(text)
     reference = None if topic else post_reference(command)
+    if (has_news and reference not in ("map_result", "kitchen")
+            and re.search(r"\bposts?\b|போஸ்ட்|பதிவு", command)
+            and not re.search(r"\b(?:edit|revise|rewrite|shorten|discard|publish|cancel)\b", command)):
+        resolved = await post_source(text, fallback, version, context.get("active"), event, topic, reference)
+        if resolved:
+            return resolved
     last_map = context.pop("last_map", "")
     recent = [t for t in context.get("turns", []) if t.get("session") == context.get("active")][-3:]
     topics = [t for t in reversed(recent) if t.get("intent") in
