@@ -1,0 +1,16 @@
+This morning, I opened my phone to do one thing. Write a short post about a story I'd read.
+I went looking for the article. Found three more. Checked a notification. And suddenly, it was time for breakfast.
+That's how I procrastinate. One sensible first step, followed by a dozen little detours.
+So for resolution number five, stop procrastinating, I built my own voice assistant. I call it Action O S.
+Here's how my morning works now. I ask Aparna, “What's happening in the world today?”
+It finds recent reports, groups related stories, and reads me a briefing. The headlines stay on screen.
+Now I can say, “Turn that into a LinkedIn post.” That one word, “that,” saves me a surprising amount of work.
+The agent reuses those sources to draft the post. I can edit or discard it. Publishing is my decision.
+In the kitchen, I ask for lemon rice for four. Aparna calculates quantities and gives me a checklist.
+Eating out? I ask for dosa under a hundred rupees. Aparna filters the menu by price.
+Heading out? I name a destination, check it, and tap Go. My route appears on screen.
+Here's how it works. Sarvam transcribes my voice. Its language model identifies the task, and the details that matter.
+My Arduino Uno Q runs the agent and connects to the right service. The touchscreen shows the results, and Sarvam reads them aloud.
+I can speak English, Tamil, or a mix of both. Aparna remembers the context for follow-up questions.
+That blank page? Now there's a draft. I can focus on what I actually want to say.
+So, what does that look like on the real device? Let me show you.

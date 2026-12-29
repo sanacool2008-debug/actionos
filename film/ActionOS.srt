@@ -1,0 +1,159 @@
+1
+00:00:00,550 --> 00:00:04,063
+This morning, I opened my phone to do one thing.
+
+2
+00:00:04,063 --> 00:00:07,145
+Write a short post about a story I'd read.
+
+3
+00:00:07,550 --> 00:00:11,246
+I went looking for the article. Found three more.
+
+4
+00:00:11,246 --> 00:00:13,020
+Checked a notification.
+
+5
+00:00:13,020 --> 00:00:16,050
+And suddenly, it was time for breakfast.
+
+6
+00:00:16,455 --> 00:00:18,537
+That's how I procrastinate.
+
+7
+00:00:18,537 --> 00:00:23,074
+One sensible first step, followed by a dozen little detours.
+
+8
+00:00:23,479 --> 00:00:27,847
+So for resolution number five, stop procrastinating,
+
+9
+00:00:27,847 --> 00:00:30,485
+I built my own voice assistant.
+
+10
+00:00:30,485 --> 00:00:32,133
+I call it ActionOS.
+
+11
+00:00:32,538 --> 00:00:34,545
+Here's how my morning works now.
+
+12
+00:00:34,545 --> 00:00:37,767
+I ask Aparna, “What's happening in the world today?”
+
+13
+00:00:38,172 --> 00:00:41,787
+It finds recent reports, groups related stories,
+
+14
+00:00:41,787 --> 00:00:43,631
+and reads me a briefing.
+
+15
+00:00:43,631 --> 00:00:45,844
+The headlines stay on screen.
+
+16
+00:00:46,249 --> 00:00:50,009
+Now I can say, “Turn that into a LinkedIn post.”
+
+17
+00:00:50,009 --> 00:00:51,774
+That one word, “that,”
+
+18
+00:00:51,774 --> 00:00:54,690
+saves me a surprising amount of work.
+
+19
+00:00:55,094 --> 00:00:58,968
+The agent reuses those sources to draft the post.
+
+20
+00:00:58,968 --> 00:01:03,074
+I can edit or discard it. Publishing is my decision.
+
+21
+00:01:03,479 --> 00:01:06,863
+In the kitchen, I ask for lemon rice for four.
+
+22
+00:01:06,863 --> 00:01:10,822
+Aparna calculates quantities and gives me a checklist.
+
+23
+00:01:11,227 --> 00:01:15,247
+Eating out? I ask for dosa under a hundred rupees.
+
+24
+00:01:15,247 --> 00:01:17,927
+Aparna filters the menu by price.
+
+25
+00:01:18,332 --> 00:01:19,267
+Heading out?
+
+26
+00:01:19,267 --> 00:01:22,431
+I name a destination, check it, and tap Go.
+
+27
+00:01:22,431 --> 00:01:24,444
+My route appears on screen.
+
+28
+00:01:24,849 --> 00:01:28,147
+Here's how it works. Sarvam transcribes my voice.
+
+29
+00:01:28,147 --> 00:01:30,785
+Its language model identifies the task,
+
+30
+00:01:30,785 --> 00:01:32,698
+and the details that matter.
+
+31
+00:01:33,103 --> 00:01:35,539
+My Arduino UNO Q runs the agent
+
+32
+00:01:35,539 --> 00:01:38,202
+and connects to the right service.
+
+33
+00:01:38,202 --> 00:01:40,866
+The touchscreen shows the results,
+
+34
+00:01:40,866 --> 00:01:43,074
+and Sarvam reads them aloud.
+
+35
+00:01:43,479 --> 00:01:46,915
+I can speak English, Tamil, or a mix of both.
+
+36
+00:01:46,915 --> 00:01:50,949
+Aparna remembers the context for follow-up questions.
+
+37
+00:01:51,354 --> 00:01:54,234
+That blank page? Now there's a draft.
+
+38
+00:01:54,234 --> 00:01:57,569
+I can focus on what I actually want to say.
+
+39
+00:01:57,974 --> 00:02:01,029
+So, what does that look like on the real device?
+
+40
+00:02:01,029 --> 00:02:02,089
+Let me show you.

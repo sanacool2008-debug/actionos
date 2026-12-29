@@ -1,0 +1,6 @@
+node_modules/
+*.dat
+*.wav
+*.mp4
+*.zip
+tmp/
