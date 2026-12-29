@@ -67,11 +67,13 @@ window.guestDemo = (() => {
   }
  }
  document.addEventListener('DOMContentLoaded',()=>{
-  document.title='ActionOS · Guest demo'
-  document.querySelector('#art header small').textContent='Guest demo'
+  document.title='ActionOS · Browser demo | Arduino UNO Q'
+  document.querySelector('#art header small').textContent='Browser demo'
   const style=document.createElement('style')
   style.textContent=`
     body{overflow:auto;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:14px;padding:14px}
+    #intro{width:min(100%,1024px);font-size:16px;line-height:1.45;color:#f3ddc4}
+    #intro strong{color:#ffca7c}
     #stage{position:relative;width:100%;max-width:1024px}
     #console{width:min(100%,940px);min-width:0}
     #console form{display:flex;gap:8px}
@@ -90,6 +92,10 @@ window.guestDemo = (() => {
   mobile.rel='stylesheet'
   mobile.href='demo.css'
   document.head.append(mobile)
+  const intro=document.createElement('p')
+  intro.id='intro'
+  intro.innerHTML='<strong>ActionOS browser demo</strong> · The original ActionOS runs on an <strong>Arduino UNO Q</strong> with custom firmware for its touchscreen and voice controls. Try it here without the hardware. Speak or type a request and watch the display respond.'
+  document.body.append(intro)
   const stage=document.createElement('div')
   stage.id='stage'
   stage.append(document.querySelector('main'))
@@ -99,10 +105,10 @@ window.guestDemo = (() => {
   bar.innerHTML=`<form><input required maxlength="500" aria-label="Ask Aparna" placeholder="Ask Aparna in English or Tamil"><button>Send</button><button type="button" id="mic">Speak</button></form>
    <p id="reply" role="status">Try “Get me the latest world news” or “Write a LinkedIn post about robotics”.</p>
    <audio controls hidden></audio>
-   <p>Guest demo · Food orders and LinkedIn publishing are simulated. Maps start in Madurai. Voice and text use third-party AI services. Avoid private information. <span id="remaining"></span></p>`
+   <p>Food orders and LinkedIn publishing are simulated. Maps start in Madurai. Voice and text use third-party AI services. Avoid private information. <span id="remaining"></span></p>`
   document.body.append(bar)
   window.onresize=()=>{
-   const scale=Math.min(stage.clientWidth/1024,Math.max(260,innerHeight-224)/600)
+   const scale=Math.min(stage.clientWidth/1024,Math.max(260,innerHeight-238-intro.offsetHeight)/600)
    document.documentElement.style.setProperty('--zoom',scale)
    stage.style.height=600*scale+'px'
   }
