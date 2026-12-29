@@ -203,7 +203,14 @@ function kitchenView(data={},event){
  $('main').className='inner'
  const root=$('section')
  root.innerHTML=`<article class="kitchen">
-   <header><h2></h2><span></span></header>
+   <header><h2></h2><span></span>
+    <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true" style="order:1;flex:none">
+     <g fill="#ffca7c">
+      <circle cx="13" cy="19" r="10"/><circle cx="35" cy="19" r="10"/>
+      <circle cx="24" cy="14" r="12"/><rect x="10" y="17" width="28" height="28" rx="4"/>
+     </g>
+     <path d="M10 36H38M19 25V30M29 25V30" stroke="#392636" stroke-width="3" stroke-linecap="round"/>
+    </svg></header>
    <div class="recipe-body"></div>
    <footer><button type="button">Home</button><form>
    <input aria-label="Dish and servings" placeholder="Dish and servings, e.g. lemon rice for 4" maxlength="100" required>

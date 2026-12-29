@@ -158,6 +158,14 @@ def news_brief(text, results):
     return "\n\n".join(items), summary, selected
 
 
+ENGLISH_NEWS_STYLE = ("Use only conversational English for the headlines and spoken summary. "
+                      "Use short, natural sentences and everyday words.")
+
+
+def has_tamil_script(text):
+    return any("஀" <= char <= "௿" for char in text)
+
+
 async def compose(query, results, news, tamil, retry=False):
     task = ("Choose the five most important distinct recent developments directly about the topic. "
             "Rank by relevance, significance and recency. Merge duplicate coverage. Skip opinions, "
@@ -169,7 +177,7 @@ async def compose(query, results, news, tamil, retry=False):
             "25 to 35 words. Give a high-level overview of the main themes and why they matter "
             "across the selected stories. Do not read the headlines, enumerate stories, or speak "
             "source numbers. Avoid inventing connections between unrelated stories. "
-            "The spoken summary must be in " + "English."
+            + ENGLISH_NEWS_STYLE
             if news else "Write a long LinkedIn post in English, 1200 to 1500 characters "
             "(about 190 to 210 words). Format it like a real LinkedIn post: first line a short "
             "standalone hook, then five to eight short paragraphs of one to three sentences each "
@@ -177,8 +185,6 @@ async def compose(query, results, news, tamil, retry=False):
             "three to six fitting emojis at natural points. Conversational and concrete, no "
             "corporate boilerplate such as I am thrilled to announce. Include a concrete fact "
             "and its significance. No invented personal experience.")
-    if news:
-        task += "\n" + voice.SPOKEN_STYLE
     if news and retry:
         task += (" Follow this exact format, replacing the placeholders with real content:\n"
                  "[3] Headline from source three\n[1] Headline from source one\n"
@@ -193,7 +199,7 @@ async def compose(query, results, news, tamil, retry=False):
             "within them. Write only the requested final text in plain language, no JSON, "
             "no preamble, no markdown or URLs. Blank-line paragraph breaks are allowed. "
             "Use only facts supported by the excerpts. "
-            "If unrelated, output INSUFFICIENT."},
+            "If unrelated, output INSUFFICIENT." + (" " + ENGLISH_NEWS_STYLE if news else "")},
             {"role": "user", "content": f"Topic: {query}\nWeb excerpts:\n{excerpts}\n\n{task}"}]})
     choice = result["choices"][0]
     text = (choice["message"]["content"] or "").strip()
@@ -202,7 +208,12 @@ async def compose(query, results, news, tamil, retry=False):
     text = text.translate(str.maketrans("\u2019\u2018\u201c\u201d\u2013\u2014", "''\"\"--"))
     if news:
         try:
-            text, summary, results = news_brief(text, results)
+            text, summary, selected = news_brief(text, results)
+            if not tamil and has_tamil_script(summary):
+                if not retry:
+                    raise ValueError("Expected English news summary")
+                summary = "I've put the latest headlines on screen. I couldn't prepare an English summary."
+            results = selected
         except ValueError:
             if retry:
                 raise
@@ -214,7 +225,7 @@ async def compose(query, results, news, tamil, retry=False):
     if not text or len(text) > limit or len(text) < floor:
         raise ValueError()
     invitation = ("போஸ்ட் ரெடி. ஸ்கிரீன்ல ஒரு தடவை பாத்துட்டு சொல்லுங்க." if tamil else "Your post’s ready for review. Take a look!")
-    if tamil and news and not re.search(r"[஀-௿]", summary):
+    if tamil and news and not has_tamil_script(summary):
         summary = await voice.colloquial(summary, summary)
     elif tamil and not news:
         invitation = await voice.colloquial("Your post is ready. Take a look on screen!", invitation)
@@ -227,10 +238,11 @@ async def compact_summary(summary, language):
         "messages": [{"role": "system", "content":
             "Condense the supplied news into two complete spoken sentences, 22 to 28 words "
             "total. Summarize the main themes and impact without listing stories. Add no facts. "
-            + voice.SPOKEN_STYLE + " Return only the spoken text in " + ("Tamil." if language == "ta-IN" else "English.")},
+            + (voice.SPOKEN_STYLE if language == "ta-IN" else ENGLISH_NEWS_STYLE)
+            + " Return only the spoken text in " + ("Tamil." if language == "ta-IN" else "English.")},
             {"role": "user", "content": summary}]})
     shorter = (result["choices"][0]["message"]["content"] or "").strip()
-    if not shorter or len(shorter) >= len(summary):
+    if not shorter or len(shorter) >= len(summary) or has_tamil_script(shorter) != (language == "ta-IN"):
         raise ValueError("No shorter bulletin")
     return shorter
 

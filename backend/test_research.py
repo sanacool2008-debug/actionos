@@ -1,3 +1,4 @@
+import json
 import unittest
 import base64
 import io
@@ -11,12 +12,50 @@ from backend.panel_bridge import frames
 
 
 class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_english_news_rejects_tamil_before_synthesis(self):
+        rows = [dict(url="https://example.org/1", title="Report", excerpt="Report")]
+        def result(summary):
+            return {"choices": [{"message": {"content": "[1] New report released.\nSUMMARY: " + summary}}]}
+        wrong = result("இன்றைய செய்திகள்.")
+        correct = result("The latest report is out.")
+        with patch.object(research.voice, "sarvam", side_effect=[wrong, correct, wrong, wrong]) as model:
+            _, answer, _ = await research.compose("world news", rows, True, False)
+            self.assertEqual(answer, "The latest report is out.")
+            screen, fallback, _ = await research.compose("world news", rows, True, False)
+            self.assertIn("New report", screen)
+            self.assertIn("English summary", fallback)
+            for call in model.await_args_list:
+                self.assertFalse(research.has_tamil_script(str(call.kwargs["json"]["messages"])))
+
+    async def test_news_shortening_cannot_switch_language(self):
+        with patch.object(research.voice, "sarvam", return_value={
+                "choices": [{"message": {"content": "செய்திகள்"}}]}):
+            with self.assertRaises(ValueError):
+                await research.compact_summary("Here is the original English news summary.", "en-IN")
+
+    async def test_news_language_after_tamil_reply(self):
+        history = {"last_language": "ta-IN", "turns": []}
+        with patch.object(speaker.memory, "load", return_value=(1, history)), \
+             patch.object(speaker.voice, "sarvam") as model:
+            for language, text in [("en-IN", "Get me the latest world news"),
+                                   ("ta-IN", "Show me the headlines")]:
+                model.reset_mock()
+                model.return_value = {"choices": [{"message": {"content": json.dumps(
+                    dict(tab="news", query="world news", language="English" if language == "en-IN" else "Tamil",
+                         reply="News"))}}]}
+                plan = await speaker.plan_reply(text, "ta-IN")
+                self.assertEqual(plan.language, language)
+                model.assert_awaited_once()
+                messages = model.await_args.kwargs["json"]["messages"]
+                self.assertIn(speaker.LANGUAGE_POLICY, messages[0]["content"])
+                self.assertEqual(json.loads(messages[1]["content"].splitlines()[0])["current_request"], text)
+
     async def test_office_lookup_skips_news_and_preserves_display(self):
         before = dict(panel.current)
         question = "Who is prime minister of India?"
         rows = [dict(url=f"https://{host}/", excerpt="Example holds office")
                 for host in ("gov.example", "report.example")]
-        reply = '{"answer":"Example holds office.","hosts":["gov.example","report.example"]}'
+        reply = '{"language":"en-IN","answer":"Example holds office.","hosts":["gov.example","report.example"]}'
         with patch.object(speaker.memory, "load", return_value=(4, {"active": 2})), \
              patch.object(research, "search", return_value=rows) as search, \
              patch.object(research.voice, "sarvam", return_value={
@@ -25,7 +64,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((plan.tab, plan._version, plan._active), ("knowledge", 4, 2))
             self.assertEqual(await research.execute(plan, question), (None, "Example holds office."))
             search.assert_awaited_once_with("current prime minister of india", news=False)
-            model.assert_awaited_once()
+            self.assertEqual(model.await_count, 2)
         self.assertEqual(panel.current, before)
 
     async def test_knowledge_rejects_missing_or_invented_sources(self):

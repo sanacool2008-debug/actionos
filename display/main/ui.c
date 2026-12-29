@@ -299,6 +299,21 @@ static void recipe_tab(int x, const char *title, int id, bool active) {
     }
 }
 
+static void chef_hat(void) {
+    // Match the browser header using LVGL primitives, independent of emoji fonts.
+    static const uint8_t shapes[][5] = {
+        {3,9,20,20,10}, {25,9,20,20,10}, {12,2,24,24,12}, {10,17,28,28,4},
+        {10,35,28,3,0}, {18,24,3,8,2}, {28,24,3,8,2}
+    };
+    for (int i=0; i<7; ++i) {
+        const uint8_t *s=shapes[i];
+        lv_obj_t *part=block(background,928+s[0],98+s[1],s[2],s[3],-1);
+        lv_obj_set_style_radius(part,s[4],0);
+        if (i<4) lv_obj_set_style_bg_color(part,lv_color_hex(0xffca7c),0);
+        lv_obj_remove_flag(part,LV_OBJ_FLAG_CLICKABLE);
+    }
+}
+
 static bool recipe_screen(void) {
     // Parse a copy so switching tabs never changes the received recipe.
     static char copy[sizeof(brief)];
@@ -319,15 +334,15 @@ static bool recipe_screen(void) {
 
     lv_obj_t *title=lv_label_create(background);
     lv_obj_set_pos(title,48,101);
-    lv_obj_set_width(title,452);
+    lv_obj_set_width(title,408);
     lv_label_set_long_mode(title,LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(title,font(32),0);
     lv_obj_set_style_text_color(title,lv_color_hex(0xffca7c),0);
     lv_label_set_text(title,copy);
     char total[32];
     snprintf(total,sizeof(total),"%d %s",count,show_ingredients?"ingredients":"steps");
-    centered_label(block(background,514,98,260,46,-1),18,meta);
-    centered_label(block(background,788,98,188,46,-1),18,total);
+    centered_label(block(background,470,98,260,46,-1),18,meta);
+    centered_label(block(background,744,98,170,46,-1),18,total);
 
     recipe_body=block(background,48,164,928,312,-1);
     lv_obj_set_style_bg_opa(recipe_body,LV_OPA_TRANSP,0);
@@ -383,6 +398,7 @@ static bool recipe_screen(void) {
 }
 
 static void brief_screen(int page) {
+    if (page==1) chef_hat();
     if (page==1 && brief_page==1 && recipe_screen()) return;
     if (publishing) {
         caption(background,48,106,924,32,"LinkedIn",false);

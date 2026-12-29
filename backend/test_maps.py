@@ -1,3 +1,4 @@
+import json
 import io
 import unittest
 import zlib
@@ -51,8 +52,12 @@ class MapTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_map_speech_uses_current_command(self):
         from backend.src import speaker
-        history = {"active": 1, "turns": [{"assistant": "வணக்கம்"}]}
+        history = {"active": 1, "last_language": "ta-IN", "turns": [{"assistant": "வணக்கம்"}]}
         cases = [
+            ("I go to Chennai", "en-IN", "en-IN"),
+            ("I want to go to Chennai", "en-IN", "en-IN"),
+            ("I want to go to சென்னை", "ta-IN", "en-IN"),
+            ("I'm heading to Chennai", "en-IN", "en-IN"),
             ("Navigate to Chennai", "ta-IN", "en-IN"),
             ("Show me directions to Madurai Airport", "en-IN", "en-IN"),
             ("Show me directions to சென்னை", "ta-IN", "en-IN"),
@@ -65,12 +70,14 @@ class MapTests(unittest.IsolatedAsyncioTestCase):
             for text, detected, expected in cases:
                 with self.subTest(text=text):
                     model.return_value = {"choices": [{"message": {"content":
-                        '{"tab":"maps","query":"Chennai"}'}}]}
+                        json.dumps(dict(tab="maps",query="Chennai",language=expected))}}]}
                     plan = await speaker.plan_reply(text, detected)
                     self.assertEqual(plan.language, expected)
                     if expected == "ta-IN":
                         self.assertEqual(plan.reply, "இடம் சரியா இருந்தா, பட்டனை அழுத்துங்க.")
-                    self.assertEqual(bool(speaker.is_tamil(plan.reply, None)), expected == "ta-IN")
+                    else:
+                        self.assertEqual(plan.reply, "Check the destination and tap Go.")
+                    self.assertEqual(bool(speaker.contains_tamil(plan.reply)), expected == "ta-IN")
                     self.assertEqual(plan.query, "Chennai")
 
     def test_long_route_preserves_endpoints(self):

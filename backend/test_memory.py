@@ -14,6 +14,9 @@ from backend.src.main import app
 from backend.src.speaker import VoicePlan
 
 
+LANGUAGE = {"choices": [{"message": {"content": '{"language":"en-IN"}'}}]}
+
+
 class MemoryTests(unittest.TestCase):
     def test_news_followup_uses_selected_articles_instead_of_saved_post(self):
         import asyncio
@@ -29,7 +32,7 @@ class MemoryTests(unittest.TestCase):
                  ("Fresh draft", "Review it", [article])]) as compose:
             asyncio.run(research.run("news", "science"))
             self.sarvam.side_effect = [{"transcript": "Create a LinkedIn post for that news",
-                                        "language_code": "en-IN"}, {"audios": ["test"]}]
+                                        "language_code": "en-IN"}, LANGUAGE, {"audios": ["test"]}]
             result = self.client.post("/voice", content=b"x"*120, headers={"content-type":"audio/wav"})
             self.assertEqual(result.status_code, 200, result.text)
             search.assert_awaited_once_with("science", True)
@@ -69,9 +72,12 @@ class MemoryTests(unittest.TestCase):
         memory.save(memory.load()[0], None, "Write a post", old, "Review", "Unrelated draft")
         research.update("news", "ready", "Today's weather")
         with patch.object(research, "run", return_value=(None, "No results")) as run:
-            history = self.turn("Write a LinkedIn post about robotics", "linkedin", query="robotics")
+            history = self.turn("Write a LinkedIn post about robotics", "linkedin", query="@briefing")
+            self.assertNotIn("displayed_news", history)
             self.assertNotIn("last_draft", history)
             run.assert_awaited_once_with("linkedin", "robotics", False)
+            self.turn("Create a post based on the topic of AI in education", "news", query="weather")
+            run.assert_awaited_with("linkedin", "AI in education", False)
 
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -81,6 +87,8 @@ class MemoryTests(unittest.TestCase):
         self.client = TestClient(app)
         self.sarvam = self.enterContext(patch("backend.src.voice.sarvam", new_callable=AsyncMock))
 
+        self.sarvam.return_value = LANGUAGE
+
     def turn(self, text, tab="chat", **fields):
         plan = dict(tab=tab, language="en-IN", reply="Let's explore that.", **fields)
         self.sarvam.reset_mock()
@@ -89,29 +97,34 @@ class MemoryTests(unittest.TestCase):
         response = self.client.post("/voice", content=b"x"*120, headers={"content-type": "audio/wav"})
         self.assertEqual(response.status_code, 200, response.text)
         prompt = self.sarvam.await_args_list[1].kwargs["json"]["messages"][1]["content"]
+        self.sarvam.side_effect = None
         return json.loads(prompt.splitlines()[0])["history"]
 
     def test_follow_up_language_survives_idle_and_resets(self):
         import asyncio
         from backend.src.speaker import plan_reply
-        def turn(text, detected, planned, expected, tab="maps"):
+        def turn(text, detected, expected, tab="maps"):
             self.sarvam.side_effect = None
             self.sarvam.return_value = {"choices":[{"message":{"content":json.dumps(dict(
-                tab=tab, query="Chennai", language=planned, reply="சரி", english_reply="Okay."))}}]}
+                tab=tab, query="Chennai", language="inherit" if text in ("Next", "Madurai") else expected,
+                reply="சரி", english_reply="Okay."))}}]}
             plan = asyncio.run(plan_reply(text, detected))
+            payload = json.loads(self.sarvam.await_args.kwargs["json"]["messages"][1]["content"].splitlines()[0])
+            self.assertNotIn("last_language", payload["history"])
+            self.assertNotIn("speech_hint", payload)
             self.assertEqual(plan.language, expected)
             asyncio.run(plan.remember(text, plan.reply))
             self.assertEqual(memory.load()[1]["last_language"], expected)
             return plan
-        turn("Chennai ku route sollu", "en-IN", "en-IN", "ta-IN")
+        turn("Chennai ku route sollu", "en-IN", "ta-IN")
         with memory.database() as db:
             db.execute("UPDATE sessions SET updated=0")
         self.assertIsNone(memory.load()[1]["active"])
-        turn("Madurai", "en-IN", "en-IN", "ta-IN")
-        turn("Show me directions to Chennai", "ta-IN", "ta-IN", "en-IN")
-        follow = turn("Next", "ta-IN", "ta-IN", "en-IN", "chat")
+        turn("Madurai", "en-IN", "ta-IN")
+        turn("Show me directions to Chennai", "ta-IN", "en-IN")
+        follow = turn("Next", "ta-IN", "en-IN", "chat")
         self.assertEqual(follow.reply, "Okay.")
-        turn("Switch to Tamil", "en-IN", "en-IN", "ta-IN")
+        turn("Switch to Tamil", "en-IN", "ta-IN")
         memory.control("new")
         self.assertIsNone(memory.load()[1]["last_language"])
 
@@ -144,7 +157,7 @@ class MemoryTests(unittest.TestCase):
             self.turn("latest news about that", "news", query="Salesforce")
             run.assert_awaited_once_with("news", "Salesforce", False)
             run.return_value = ({"research":{"status":"draft", "text":"My draft"}}, "Review it")
-            self.sarvam.side_effect = [{"transcript":"turn this into a post"}, {"audios":["test"]}]
+            self.sarvam.side_effect = [{"transcript":"turn this into a post"}, LANGUAGE, {"audios":["test"]}]
             response = self.client.post("/voice", content=b"x"*120, headers={"content-type":"audio/wav"})
             self.assertEqual(response.status_code, 200, response.text)
             run.assert_awaited_with("linkedin", "Salesforce", False)
