@@ -1,5 +1,9 @@
 # ActionOS
 
+[Watch or download the Sarvam AI Hackathon demo](https://media.githubusercontent.com/media/sanacool2008-debug/actionos/main/docs/demo/Sarvam%20AI%20Hackathon%20Demo.mp4) · [Try the browser demo](https://actionos-guest-demo.onrender.com/) · [Explainer source](film/)
+
+The full hardware demonstration is stored with Git LFS. Use `GIT_LFS_SKIP_SMUDGE=1` when cloning if you only need the code.
+
 ActionOS is a voice-controlled smart display for English and Tamil. Speak a request to the ReSpeaker Lite or use the browser microphone. Aparna speaks the answer while the ESP32-P4 touchscreen and browser show the details.
 
 | Try saying | What happens |
