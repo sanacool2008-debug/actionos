@@ -1,6 +1,6 @@
 # ActionOS
 
-[Watch or download the Sarvam AI Hackathon demo](https://media.githubusercontent.com/media/sanacool2008-debug/actionos/main/docs/demo/Sarvam%20AI%20Hackathon%20Demo.mp4) · [Try the browser demo](https://actionos-guest-demo.onrender.com/) · [Explainer source](film/)
+[Watch or download the Sarvam AI Hackathon demo](https://media.githubusercontent.com/media/sanacool2008-debug/actionos/refs/heads/main/docs/demo/Sarvam%20AI%20Hackathon%20Demo.mp4) · [Try the browser demo](https://actionos-guest-demo.onrender.com/) · [Explainer source](film/)
 
 The full hardware demonstration is stored with Git LFS. Use `GIT_LFS_SKIP_SMUDGE=1` when cloning if you only need the code.
 
