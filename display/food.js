@@ -39,7 +39,7 @@ function openFood(data=latestMenu||{status:'start',items:[]} ,offset=0){
  const busy=data.status==='loading'
  if(!busy)latestMenu=data
  const items=data.items
- foodView('Zomato',items.length?'LIVE MENU   /   '+items.length+' OPTIONS':'FOOD SEARCH')
+ foodView('Zomato',window.guestDemo?'SAMPLE MENU  /  SIMULATION':items.length?'LIVE MENU   /   '+items.length+' OPTIONS':'FOOD SEARCH')
  const form=foodNode(food,'form')
  const input=foodNode(form,'input')
  input.type='search';input.placeholder='Search for a dish';input.maxLength=100
@@ -56,7 +56,7 @@ function openFood(data=latestMenu||{status:'start',items:[]} ,offset=0){
   }
  }
  items.forEach((item,i)=>{
-  const row=action(list,'',()=>bill(item,0,list.scrollTop),'meal')
+  const row=action(list,'',()=>window.guestDemo?guestDemo.add(item):bill(item,0,list.scrollTop),'meal')
   foodNode(row,'span',String(i+1).padStart(2,'0'),'num')
   const name=foodNode(row,'strong',item.dish)
   foodNode(name,'small',restaurantInfo(item))
@@ -66,7 +66,8 @@ function openFood(data=latestMenu||{status:'start',items:[]} ,offset=0){
  const footer=foodNode(food,'footer')
  action(footer,'Home',()=>show(0))
  foodNode(footer,'span','Demo checkout only   ·   No order will be sent')
- action(footer,'Sample menu',()=>show(4))
+ if(window.guestDemo)action(footer,guestDemo.cartLabel(),guestDemo.cart,'gold')
+ else action(footer,'Sample menu',()=>show(4))
 }
 function restaurantInfo(item){
  return [item.rating && item.rating+'/5',item.store,item.eta].filter(Boolean).join('   ·   ')

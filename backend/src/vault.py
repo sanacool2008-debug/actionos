@@ -52,6 +52,11 @@ def read(name):
 
 
 def credential(key):
+    from .guest import active
+    if active.get():
+        if key in {"SARVAM_API_KEY", "TAVILY_API_KEY", "FIRECRAWL_API_KEY"}:
+            return os.getenv("DEMO_" + key)
+        return None
     if (ROOT / "vault.sqlite3").exists():
         for label, env in PROVIDERS.items():
             if key == env:

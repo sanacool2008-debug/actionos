@@ -22,7 +22,7 @@ function layout(id){
  }
  if(!id){
   tiles.forEach(([name,,to],i)=>box(48+i*156,446,148,108,'',to,name))
-  box(812,31,164,54,"",94,"Connect")
+  if(!window.guestDemo)box(812,31,164,54,"",94,"Connect")
   return nodes
  }
  const title=s=>text(52,105,800,s,32)
@@ -141,7 +141,7 @@ function review(state){
  card.style.cssText='left:48px;top:102px;width:928px;height:460px;display:block;white-space:normal;color:#fff1d9'
  card.innerHTML='<strong style="font-size:30px"></strong><div style="margin:16px 0;padding:20px;background:#392636;border-radius:16px;height:294px;overflow:auto;font-size:20px;line-height:1.4"><div style="white-space:pre-wrap;overflow-wrap:anywhere"></div><aside style="font-size:16px;margin-top:18px"></aside></div><footer style="display:flex;justify-content:space-between"></footer>'
  const draft=data.status==='draft'
- card.querySelector('strong').textContent=state.tab==='news'?'Live news':draft?'Review LinkedIn post / Public':'LinkedIn'
+ card.querySelector('strong').textContent=state.tab==='news'?'Live news':window.guestDemo?'LinkedIn / Demo only':draft?'Review LinkedIn post / Public':'LinkedIn'
  card.querySelector('div div').textContent=data.text
  const posting=data.status==='posting'
  if(state.tab==='linkedin' && (posting || ['published','error'].includes(data.status))){
@@ -172,7 +172,7 @@ function review(state){
   b.onclick=async()=>{
    if(!action)return show(0)
    card.querySelectorAll('button').forEach(button=>button.disabled=true)
-   if(action==='approve')review({...state,research:{status:'posting',text:'Publishing to LinkedIn...',sources:[]}})
+   if(action==='approve'&&!window.guestDemo)review({...state,research:{status:'posting',text:'Publishing to LinkedIn...',sources:[]}})
    try{
     const res=await fetch('/linkedin/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:state.event,action})})
     const result=await res.json()
@@ -180,12 +180,19 @@ function review(state){
     if(result.research)review(result)
     else if(result.page===0)show(0)
    }catch(error){
-    review({...state,research:{status:'error',text:error.message==='Connect LinkedIn before approving.'?error.message:'Check LinkedIn before retrying.',sources:[]}})
+    review({...state,research:{status:'error',text:window.guestDemo?'Demo unavailable. Nothing was published.':error.message==='Connect LinkedIn before approving.'?error.message:'Check LinkedIn before retrying.',sources:[]}})
    }
   }
   card.querySelector('footer').append(b)
  }
- if(draft){button('Discard','discard');button('Approve & publish','approve')}
+ if(draft){
+  button('Discard','discard')
+  if(window.guestDemo){
+   button('Edit draft')
+   card.querySelector('footer').lastChild.onclick=()=>guestDemo.edit(state)
+  }
+  button(window.guestDemo?'Publish to LinkedIn (demo)':'Approve & publish','approve')
+ }
  else if(!posting){
   button('Home')
   card.querySelector('footer').style.cssText='position:absolute;top:398px;left:0'
@@ -467,6 +474,8 @@ function mapView(data={}) {
  }
 }
 function show(id){
+ if(window.guestDemo && id===94)id=0
+ if(window.guestDemo && id===3)return guestDemo.history()
  if(id===93 && location.pathname==='/panel/')return mapView()
  if(id===1 && location.pathname==='/panel/')return kitchenView()
  if(location.pathname==='/panel/' && (id===91||id===92) && arguments.length===1)
@@ -502,6 +511,14 @@ if(location.pathname==='/panel/'){
  async function sync(){
   try{
    const res=await fetch('/screen',{cache:'no-store'})
+   if(window.guestDemo){
+    if(res.status===401){
+     $('#reply').textContent='Your guest session expired. Reload to start again.'
+     return
+    }
+    const remaining=res.headers.get('X-Demo-Remaining')
+    if(remaining && $('#remaining'))$('#remaining').textContent=remaining+' live actions left.'
+   }
    if(res.ok){
     const state=await res.json()
     const view=state.maps?.view??state.kitchen?.view
@@ -519,7 +536,7 @@ if(location.pathname==='/panel/'){
     seenView=view
    }
   }catch{}
-  setTimeout(sync,650)
+  setTimeout(sync,window.guestDemo?(document.hidden?15000:1500):650)
  }
  sync()
 }

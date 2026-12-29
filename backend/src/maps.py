@@ -11,14 +11,15 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from . import memory, panel
+from .guest import active
 
 _image = None
 
 
 def preview(place):
     panel.select("maps")
-    panel.current["maps"] = {"status": "confirm", "place": place.strip()[:100]}
-    return dict(panel.current)
+    panel.current_screen()["maps"] = {"status": "confirm", "place": place.strip()[:100]}
+    return dict(panel.current_screen())
 
 
 def coordinates(lat, lng):
@@ -118,22 +119,27 @@ async def go(request: RequestMap):
     place = request.place.strip()
     destination = None
     if request.event is not None:
-        data = panel.current.get("maps", {})
-        if panel.current["event"] != request.event or data.get("status") != "confirm":
+        data = panel.current_screen().get("maps", {})
+        if panel.current_screen()["event"] != request.event or data.get("status") != "confirm":
             raise HTTPException(409, "Destination changed")
         place = data["place"]
         destination = data.get("destination")
     ticket = panel.select("maps")["event"]
-    panel.current["maps"] = {"status": "loading", "place": place}
-    _image = None
+    panel.current_screen()["maps"] = {"status": "loading", "place": place}
+    guest = active.get()
+    if guest:
+        guest.image = None
+    else:
+        _image = None
     snapshot = await asyncio.to_thread(memory.load) if place else None
     try:
-        start = coordinates(os.environ["MAP_START_LAT"], os.environ["MAP_START_LNG"])
-        key = os.environ["GOOGLE_MAPS_API_KEY"].strip()
+        start = coordinates("9.9252", "78.1198") if guest else coordinates(os.environ["MAP_START_LAT"], os.environ["MAP_START_LNG"])
+        key = os.environ["DEMO_GOOGLE_MAPS_API_KEY" if active.get() else "GOOGLE_MAPS_API_KEY"].strip()
         if not key:
             raise ValueError
     except (KeyError, ValueError):
-        message = "Set Google Maps key and start coordinates in backend/.env."
+        message = ("Maps is not configured for this demo." if guest else
+                   "Set Google Maps key and start coordinates in backend/.env.")
     else:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
@@ -145,18 +151,21 @@ async def go(request: RequestMap):
             message = "Maps unavailable. Check network and retry."
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, OSError, Image.DecompressionBombError):
             message = "Invalid map response. Try again."
-    if panel.current["event"] != ticket:
+    if panel.current_screen()["event"] != ticket:
         raise HTTPException(409, "Screen changed")
     event = panel.select("maps")["event"]
     if not message:
-        _image = (event, image, center)
-    panel.current["maps"] = {"status": "error" if message else "ready", "place": place,
+        if guest:
+            guest.image = (event, image, center)
+        else:
+            _image = (event, image, center)
+    panel.current_screen()["maps"] = {"status": "error" if message else "ready", "place": place,
                              "message": message or summary}
     if not message and snapshot:
         await asyncio.to_thread(memory.remember_map, snapshot, place)
-        if panel.current["event"] != event:
+        if panel.current_screen()["event"] != event:
             raise HTTPException(409, "Screen changed")
-    return dict(panel.current)
+    return dict(panel.current_screen())
 
 
 class SpotAction(BaseModel):
@@ -166,7 +175,7 @@ class SpotAction(BaseModel):
 
 
 async def nearby(center):
-    headers = {"X-Goog-Api-Key": os.environ["GOOGLE_MAPS_API_KEY"].strip(),
+    headers = {"X-Goog-Api-Key": os.environ["DEMO_GOOGLE_MAPS_API_KEY" if active.get() else "GOOGLE_MAPS_API_KEY"].strip(),
                "X-Goog-FieldMask": "places.displayName,places.location,places.rating"}
     body = {"includedTypes": ["tourist_attraction"], "rankPreference": "POPULARITY",
             "maxResultCount": 10, "languageCode": "en",
@@ -187,9 +196,10 @@ async def nearby(center):
 
 @panel.router.post("/maps/spots")
 async def spot_action(request: SpotAction):
-    data = panel.current.get("maps", {})
-    if (panel.current["event"] != request.event or data.get("status") != "ready"
-            or not _image or _image[0] != request.event):
+    image_data = active.get().image if active.get() else _image
+    data = panel.current_screen().get("maps", {})
+    if (panel.current_screen()["event"] != request.event or data.get("status") != "ready"
+            or not image_data or image_data[0] != request.event):
         raise HTTPException(409, "Map changed")
     view = data.get("view", "map")
     spots = data.get("spots", [])
@@ -199,13 +209,13 @@ async def spot_action(request: SpotAction):
         else:
             data.update(view="search", notice="Finding attractions nearby...")
             try:
-                spots = await nearby(_image[2])
+                spots = await nearby(image_data[2])
                 notice = "" if spots else "No attractions found within 15 km."
             except MapError as exc:
                 notice = str(exc)
             except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
                 notice = "Nearby search unavailable. Go back and retry."
-            if panel.current.get("maps") is not data or data["view"] != "search":
+            if panel.current_screen().get("maps") is not data or data["view"] != "search":
                 raise HTTPException(409, "Map changed")
             data.update(view="first", spots=spots, notice=notice)
     elif request.action == "back" and view in ("first", "second"):
@@ -217,14 +227,15 @@ async def spot_action(request: SpotAction):
         if i is None or i >= len(spots) or (i >= 5) != (view == "second"):
             raise HTTPException(409, "Place changed")
         preview(spots[i]["name"])
-        panel.current["maps"]["destination"] = spots[i]["location"]
+        panel.current_screen()["maps"]["destination"] = spots[i]["location"]
     else:
         raise HTTPException(409, "Map view changed")
-    return dict(panel.current)
+    return dict(panel.current_screen())
 
 
 @panel.router.get("/maps/{event}.jpg")
 async def picture(event: str):
-    if not _image or event != panel.current["event"] or event != _image[0]:
+    image_data = active.get().image if active.get() else _image
+    if not image_data or event != panel.current_screen()["event"] or event != image_data[0]:
         raise HTTPException(404)
-    return Response(_image[1], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return Response(image_data[1], media_type="image/jpeg", headers={"Cache-Control": "no-store"})

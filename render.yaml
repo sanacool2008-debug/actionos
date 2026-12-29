@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: actionos-guest-demo
+    runtime: python
+    branch: demo/render
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: python -m uvicorn backend.src.demo:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: PYTHON_DOTENV_DISABLED
+        value: "1"
+      - key: DEMO_SARVAM_API_KEY
+        sync: false
+      - key: DEMO_TAVILY_API_KEY
+        sync: false
+      - key: DEMO_FIRECRAWL_API_KEY
+        sync: false
+      - key: DEMO_GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: DEMO_ACTION_LIMIT
+        value: "10"
+      - key: DEMO_HOURLY_LIMIT
+        value: "100"

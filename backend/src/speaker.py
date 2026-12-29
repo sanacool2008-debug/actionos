@@ -183,16 +183,16 @@ async def plan_reply(text, language):
         except (sqlite3.Error, OSError):
             answer = "I couldn't update memory. Please try again."
         else:
-            if action in ("clear", "forget") and panel.current["tab"] in ("news", "linkedin", "zomato", "kitchen"):
+            if action in ("clear", "forget") and panel.current_screen()["tab"] in ("news", "linkedin", "zomato", "kitchen"):
                 panel.select("home")
         return VoicePlan(tab="chat", language="en-IN", reply=answer)
     version, context = await asyncio.to_thread(memory.load)
     previous = context.pop("last_language", None)
     fallback = previous or ("ta-IN" if language == "ta-IN" else "en-IN")
     office = office_question(command)
-    event = panel.current["event"]
-    briefing = panel.current.get("research", {})
-    has_news = panel.current["tab"] == "news" and briefing.get("status") == "ready"
+    event = panel.current_screen()["event"]
+    briefing = panel.current_screen().get("research", {})
+    has_news = panel.current_screen()["tab"] == "news" and briefing.get("status") == "ready"
     topic = named_post_topic(text)
     reference = None if topic else post_reference(command)
     last_map = context.pop("last_map", "")
@@ -262,7 +262,7 @@ start fresh unless asked to recall or continue. Admit missing history."""
     prompt += "\nScreens: " + ", ".join(panel.SCREENS)
     prompt += "\n" + LANGUAGE_POLICY
     prompt += " Always include a nonempty reply. If context is missing ask a clarifying question. Never transliterate Tamil in english_reply."
-    kitchen = panel.current.get("kitchen", {})
+    kitchen = panel.current_screen().get("kitchen", {})
     if re.search(r"\b(?:create|write|draft|generate|make|prepare)\b.*\bpost\b", command) and not re.search(
             r"\b(?:edit|revise|rewrite|shorter|longer|previous|existing)\b", command):
         context.pop("last_draft", None)

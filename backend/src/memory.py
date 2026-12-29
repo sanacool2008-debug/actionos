@@ -14,7 +14,9 @@ log = logging.getLogger(__name__)
 
 @contextmanager
 def database():
-    path = Path(os.getenv("APARNA_MEMORY_PATH") or DEFAULT)
+    from .guest import active
+    guest = active.get()
+    path = guest.database if guest else Path(os.getenv("APARNA_MEMORY_PATH") or DEFAULT)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
         db.row_factory = sqlite3.Row

@@ -55,9 +55,9 @@ water. Use ASCII, no markdown or introduction. Keep the entire recipe under 1200
 
 def show(status, message, recipe=None):
     panel.select("kitchen")
-    panel.current["kitchen"] = dict(status=status, text=message,
+    panel.current_screen()["kitchen"] = dict(status=status, text=message,
                                     recipe=recipe.model_dump() if recipe else None)
-    return dict(panel.current)
+    return dict(panel.current_screen())
 
 
 def same_recipe(query, recipe):
@@ -82,7 +82,7 @@ async def run(query, tamil=False):
             recipe = await asyncio.wait_for(generate(query), 18)
         except (TimeoutError, httpx.HTTPError, HTTPException, ValueError, TypeError, KeyError):
             recipe = None
-        if panel.current["event"] != ticket:
+        if panel.current_screen()["event"] != ticket:
             return None, ""
         if recipe:
             state = show("ready", recipe.display_text(), recipe)
@@ -95,6 +95,6 @@ async def run(query, tamil=False):
             state = show("error", answer)
     if tamil:
         answer = await voice.colloquial(answer, fallback)
-    if panel.current["event"] != state["event"]:
+    if panel.current_screen()["event"] != state["event"]:
         return None, ""
     return state, answer

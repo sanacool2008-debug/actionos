@@ -135,6 +135,9 @@ async def listen(request: Request, provider: Literal["demo", "zomato"] = "zomato
         if not transcript:
             raise HTTPException(422, "No speech detected. Please try again.")
         if destination:
+            from .guest import active
+            if active.get():
+                return {"transcript": transcript, "language": speech.get("language_code")}
             return {"transcript": transcript}
         language = speech.get("language_code") or "unknown"
         heard = perf_counter()

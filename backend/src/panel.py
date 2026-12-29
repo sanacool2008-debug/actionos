@@ -24,6 +24,13 @@ SCREENS = {
 current = {"tab": "home", "page": 0, "event": secrets.token_hex(8)}
 
 
+def current_screen():
+    """Use request-local guest state in the public app, device state otherwise."""
+    from .guest import active
+    guest = active.get()
+    return guest.screen if guest else current
+
+
 def match_tab(text):
     for tab, (page, pattern) in SCREENS.items():
         if re.search(pattern, text, re.I):
@@ -53,16 +60,16 @@ async def transcript(command: Transcript):
         if plan.tab in ("linkedin", "edit"):
             state, answer = await execute(plan, command.text)
             await plan.remember(command.text, answer, state)
-            return {**(state or current), "answer": answer}
-        return {**current, "answer": plan.reply}
+            return {**(state or current_screen()), "answer": answer}
+        return {**current_screen(), "answer": plan.reply}
     if re.search(SCREENS["kitchen"][1], command.text, re.I) and match_tab(command.text) not in ("linkedin", "news"):
         from .kitchen import run
         plan = await plan_reply(command.text, "en-IN")
         if plan.tab == "kitchen":
             state, answer = await run(plan.query, plan.language == "ta-IN")
             await plan.remember(command.text, answer)
-            return {**(state or current), "answer": answer}
-        return {**current, "answer": plan.reply}
+            return {**(state or current_screen()), "answer": answer}
+        return {**current_screen(), "answer": plan.reply}
     result = route(command.text)
     if not result:
         raise HTTPException(422, "Which screen would you like to open?")
@@ -73,7 +80,7 @@ async def transcript(command: Transcript):
         from .research import run
         plan = await plan_reply(command.text, "en-IN")
         state, answer = await run(result["tab"], plan.query, plan.language == "ta-IN")
-        return {**(state or current), "answer": answer}
+        return {**(state or current_screen()), "answer": answer}
     return result
 
 
@@ -86,7 +93,7 @@ class Dish(BaseModel):
 async def kitchen(dish: Dish):
     from .kitchen import run
     state, answer = await run(dish.text)
-    return state or dict(current)
+    return state or dict(current_screen())
 
 
 class RecipeView(BaseModel):
@@ -96,10 +103,10 @@ class RecipeView(BaseModel):
 
 @router.post("/kitchen/view")
 async def recipe_view(selection: RecipeView):
-    data = current.get("kitchen", {})
-    if current["event"] != selection.event or not data.get("recipe"):
+    data = current_screen().get("kitchen", {})
+    if current_screen()["event"] != selection.event or not data.get("recipe"):
         raise HTTPException(409, "Recipe changed")
-    current["kitchen"] = {**data, "view": selection.view}
+    current_screen()["kitchen"] = {**data, "view": selection.view}
     return {"view": selection.view}
 
 
@@ -112,7 +119,7 @@ async def menu(dish: Dish):
 
 @router.get("/screen")
 async def screen():
-    return dict(current)
+    return dict(current_screen())
 
 
 @router.get("/panel/")
@@ -129,11 +136,11 @@ async def asset(name: str):
 
 
 def select(tab, food=None):
-    current.pop("maps", None)
-    current.pop("research", None)
-    current.pop("food", None)
-    current.pop("kitchen", None)
+    current_screen().pop("maps", None)
+    current_screen().pop("research", None)
+    current_screen().pop("food", None)
+    current_screen().pop("kitchen", None)
     if tab == "zomato":
-        current["food"] = food or {"status":"loading","items":[]}
-    current.update(tab=tab, page=SCREENS[tab][0], event=secrets.token_hex(8))
-    return dict(current)
+        current_screen()["food"] = food or {"status":"loading","items":[]}
+    current_screen().update(tab=tab, page=SCREENS[tab][0], event=secrets.token_hex(8))
+    return dict(current_screen())
